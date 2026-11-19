@@ -11,7 +11,7 @@ import numpy as np
 from datetime import datetime, timedelta
 
 
-def _apply_detector(sim_scene, detector, exp_time, full_frame, loc_x, loc_y, seed=None):
+def apply_detector(sim_scene, detector, exp_time, full_frame, loc_x, loc_y, seed=None):
     """
     Generate emccd frame on already defined simulated scene. 
 
@@ -80,7 +80,7 @@ def frame_seeds(seed, n_frames):
     return [int(s) for s in seed_sequence.generate_state(n_frames)]
 
 
-def _optics_with_updates(optics, keyword_updates=None, attr_updates=None):
+def optics_with_updates(optics, keyword_updates=None, attr_updates=None):
     """
     Return a copy of `optics` in another optics state, without modifying `optics`.
 
@@ -104,7 +104,7 @@ def _optics_with_updates(optics, keyword_updates=None, attr_updates=None):
     return optics
 
 
-def _compute_psf(scene, optics):
+def compute_psf(scene, optics):
     """
     Compute the PSF for a given scene and optics.
     
@@ -128,7 +128,8 @@ def _compute_psf(scene, optics):
     return sim_scene
 
 
-def _generate_one_frame(scene, optics, detector, exp_time, full_frame, loc_x, loc_y, keyword_updates=None, seed=None):
+
+def generate_one_frame(scene, optics, detector, exp_time, full_frame, loc_x, loc_y, keyword_updates=None, seed=None):
     """
     Generate a frame that needs its own optics state (e.g. a distinct zernike/drift value for this frame): PSF for that state, then the detector.
     
@@ -149,8 +150,8 @@ def _generate_one_frame(scene, optics, detector, exp_time, full_frame, loc_x, lo
     Returns:
         corgisim.scene.SimulatedImage: the generated frame.
     """
-    sim_scene = _compute_psf(scene, _optics_with_updates(optics, keyword_updates))
-    return _apply_detector(sim_scene, detector, exp_time, full_frame, loc_x, loc_y, seed)
+    sim_scene = compute_psf(scene, optics_with_updates(optics, keyword_updates))
+    return apply_detector(sim_scene, detector, exp_time, full_frame, loc_x, loc_y, seed)
 
 
 def sequence_segments(optics, detector, exp_time, n_frames, satspots_are_present=False, satspots_detector=None,
@@ -181,17 +182,17 @@ def sequence_segments(optics, detector, exp_time, n_frames, satspots_are_present
     if satspots_are_present:
         satspot_detector_kwargs = {'detector': satspots_detector, 'exp_time': satspots_exptime, 'n_frames': satspots_number_of_frames}
         # Background: no spots on the DM, but flagged as part of the satellite spot sequence
-        segments.append({'name': 'satspot_background', 'optics': _optics_with_updates(optics, attr_updates={'SATSPOTS': 1}),
+        segments.append({'name': 'satspot_background', 'optics': optics_with_updates(optics, attr_updates={'SATSPOTS': 1}),
                          **satspot_detector_kwargs})
 
         for sign in ['positive', 'negative']:
-            satspot_optics = _optics_with_updates(optics)
+            satspot_optics = optics_with_updates(optics)
             # add_satspot changes the copy's dm1_v and sets its SATSPOTS to 1. The keywords
             # are copied because add_satspot also adds a default 'wavelength_m' to them.
             satspot_optics.add_satspot(satspot_keywords={**satspot_keywords, 'sign': sign})
             segments.append({'name': f'satspot_{sign}', 'optics': satspot_optics, **satspot_detector_kwargs})
 
-    segments.append({'name': 'science', 'optics': _optics_with_updates(optics, attr_updates={'SATSPOTS': 0}),
+    segments.append({'name': 'science', 'optics': optics_with_updates(optics, attr_updates={'SATSPOTS': 0}),
                      'detector': detector, 'exp_time': exp_time, 'n_frames': n_frames})
     return segments
 
@@ -225,12 +226,11 @@ def prepare_frame_tasks(scene, segments, full_frame=False, loc_x=None, loc_y=Non
 
     if zindex is None:
         # One PSF per segment, all at the same time; only the detector noise changes per frame
-        sim_scenes = frame_runner(_compute_psf, [(scene, segment['optics']) for segment in segments])
-
+        sim_scenes = frame_runner(compute_psf, [(scene, segment['optics']) for segment in segments])
         args_list = [(sim_scene, segment['detector'], segment['exp_time'], full_frame, loc_x, loc_y)
                      for segment, sim_scene in zip(segments, sim_scenes)
                      for i in range(segment['n_frames'])]
-        return _apply_detector, [args + (frame_seed,) for args, frame_seed in zip(args_list, seeds)]
+        return apply_detector, [args + (frame_seed,) for args, frame_seed in zip(args_list, seeds)]
 
     n_frames_total = sum(segment['n_frames'] for segment in segments)
     if zval_m_i is None or len(zval_m_i) != n_frames_total:
@@ -243,9 +243,9 @@ def prepare_frame_tasks(scene, segments, full_frame=False, loc_x=None, loc_y=Non
         for i in range(segment['n_frames']):
             keyword_updates = {'zindex': zindex, 'zval_m': zval_m_i[len(args_list)]}
             args_list.append((scene, segment['optics'], segment['detector'], segment['exp_time'], full_frame, loc_x, loc_y, keyword_updates, seeds[len(args_list)]))
-    return _generate_one_frame, args_list
+    return generate_one_frame, args_list
 
-def _run_frames_local(frame_func, args_list):
+def run_frames_local(frame_func, args_list):
     """Default frame runner: frames run one after another in this process, no parallel processing. Used if frame_runner is None."""
     return run_parallel(frame_func, args_list, n_jobs=1)
 
@@ -352,7 +352,7 @@ def generate_observation_sequence(scene, optics, detector, exp_time, n_frames,
 
     if frame_runner is None:
         # Serial frame generation in this process, no parallel processing.
-        frame_runner = _run_frames_local
+        frame_runner = run_frames_local
 
     optics.visit_id = visit_id
     optics.visit_type = vistype
