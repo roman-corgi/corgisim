@@ -11,7 +11,7 @@ import numpy as np
 from datetime import datetime, timedelta
 
 
-def apply_detector(sim_scene, detector, exp_time, full_frame, loc_x, loc_y, seed=None):
+def apply_detector(sim_scene, detector, exp_time, full_frame=True, loc_x=512, loc_y=512, seed=None):
     """
     Generate emccd frame on already defined simulated scene. 
 
@@ -129,7 +129,7 @@ def compute_psf(scene, optics):
 
 
 
-def generate_one_frame(scene, optics, detector, exp_time, full_frame, loc_x, loc_y, keyword_updates=None, seed=None):
+def generate_one_frame(scene, optics, detector, exp_time, full_frame=True, loc_x=512, loc_y=512, keyword_updates=None, seed=None):
     """
     Generate a frame that needs its own optics state (e.g. a distinct zernike/drift value for this frame): PSF for that state, then the detector.
     
