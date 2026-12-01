@@ -16,7 +16,7 @@ def apply_detector(sim_scene, detector, exp_time, full_frame=True, loc_x=512, lo
     Generate emccd frame on already defined simulated scene. 
 
     Args:
-        sim_scene: output of optics.get_host_star_psf() or inject_point_sources().
+        sim_scene: corgisim.scene.SimulatedImage: the simulated scene, before the detector.
         detector (corgisim.instrument.CorgiDetector): detector model to apply.
         exp_time (float): exposure time in seconds.
         full_frame (bool): if True, place the result in a full detector frame.
