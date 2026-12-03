@@ -34,7 +34,11 @@ def test_cpgs_loading():
 
     scene_target, scene_reference, optics, detector_target, detector_reference, visit_list, satellite_dict_target, satellite_dict_reference = inputs.load_cpgs_data(abs_path)  
     assert detector_reference.emccd_keywords['em_gain'] == 1000
-
+    for visit in visit_list :
+        if visit['isReference']: 
+            assert visit['exp_time'] == 38
+        else: 
+            assert visit['exp_time'] == 290.2
     # Test object creation 
     filepath = 'test/test_data/cpgs_ref_pol_satspots.xml'
     abs_path =  os.path.join(script_dir, '..', filepath)

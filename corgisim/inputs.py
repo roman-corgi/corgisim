@@ -498,7 +498,7 @@ def load_cpgs_data(filepath, output_dim=201, polaxis=0, fast_gain_mode='auto', g
                 #Only one frame, exp_time in hours
                 # TO DO : have a better approximation
                 number_of_frames = 1
-                exp_time = float(excam.find('exposure_duration').text)*3600
+                exp_time = float(excam.find('exposure_duration').text)
             else:
                 number_of_frames = int(excam.find('number_of_frames').text)
                 exp_time =  float(excam.find('frame_time').text)
