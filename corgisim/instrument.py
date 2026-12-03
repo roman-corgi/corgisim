@@ -1405,7 +1405,7 @@ class CorgiOptics():
             self.slit_x_offset_mas, self.slit_y_offset_mas = skycoord_to_excamcoord(self.slit_ra_offset_mas, self.slit_dec_offset_mas, value)
 
 
-    def simulate_2d_scene(self, input_scene, prf_cube_path, sim_scene=None, interpolate_prfs=False):
+    def simulate_2d_scene(self, input_scene, prf_cube_path=None, sim_scene=None, interpolate_prfs=False):
         """
         Convolve 2D scene with a pre-computed off-axis PRF cube.
 
@@ -1452,7 +1452,11 @@ class CorgiOptics():
             consistent with `Observation.countrate`.
         """
         if prf_cube_path is None:
-            raise ValueError(f"No PRF cube path provided in the input: {prf_cube_path}")
+            scene_prf_path = input_scene.twoD_scene_info.get('prf_path')
+            if scene_prf_path is not None:
+                prf_cube_path = scene_prf_path
+            else:
+                raise ValueError(f"No PRF cube path provided in the input: {prf_cube_path}")
 
         if sim_scene is None:
             # No output format was specified - create a new SimulatedImage object

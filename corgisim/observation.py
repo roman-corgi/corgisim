@@ -5,8 +5,7 @@ import os
 from corgisim import scene, instrument, inputs, observation, outputs
 from corgidrp import mocks
 import warnings
-import copy 
-
+import copy
 def generate_observation_sequence ( scene, optics, detector, exp_time, n_frames, 
                                     satspots_are_present = False, satspots_detector = None, satspots_exptime = None, satspots_number_of_frames = None, satspot_keywords = None,
                                     vistype = 'CGIVST_TDD_OBS', visit_id= '0200001001001001001', save_as_fits= False, output_dir=None, full_frame= False, loc_x=None, loc_y=None):
@@ -69,7 +68,13 @@ def generate_observation_sequence ( scene, optics, detector, exp_time, n_frames,
     if hasattr(scene, 'point_source_dra') or hasattr(scene, 'point_source_ddec'):
         point_source_present = True
         sim_scene = optics.inject_point_sources(scene,sim_scene)
-    
+
+    if scene.twoD_scene_info is not None:
+        sim_scene = optics.simulate_2d_scene(scene, sim_scene=sim_scene, interpolate_prfs=True)
+    # The 2D scene (disk) does not depend on the satellite spots. The satellite-spot blocks below
+    # rebuild sim_scene from the star PSF, so keep the convolved 2D image to put it back each time.
+    twoD_image = sim_scene.twoD_image
+
     simulatedImage_list = []
     if satspots_are_present and (satspots_detector is None or satspots_exptime is None or satspots_number_of_frames is None): 
             raise ValueError('Satellite spots are presents but arguments are missing. Please specify satspot keywords, detector, exposure time and number of frames' )
@@ -89,15 +94,17 @@ def generate_observation_sequence ( scene, optics, detector, exp_time, n_frames,
                 sim_scene = optics.get_host_star_psf(scene)
                 if point_source_present:
                     sim_scene = optics.inject_point_sources(scene,sim_scene)
+                sim_scene.twoD_image = twoD_image
 
                 for i in range(0, satspots_number_of_frames):
                     sim_image = satspots_detector.generate_detector_image(sim_scene,satspots_exptime)
                     simulatedImage_list.append(copy.deepcopy(sim_image))
-                
+
                 optics.remove_satspot(satspot_keywords=satspot_keywords)
-            sim_scene = optics.get_host_star_psf(scene)  
-            if point_source_present:  
-                sim_scene = optics.inject_point_sources(scene, sim_scene)  
+            sim_scene = optics.get_host_star_psf(scene)
+            if point_source_present:
+                sim_scene = optics.inject_point_sources(scene, sim_scene)
+            sim_scene.twoD_image = twoD_image
 
         for i in range(0, n_frames):
             sim_image = detector.generate_detector_image(sim_scene,exp_time)
@@ -129,6 +136,7 @@ def generate_observation_sequence ( scene, optics, detector, exp_time, n_frames,
                 sim_scene = optics.get_host_star_psf(scene)
                 if point_source_present:
                     sim_scene = optics.inject_point_sources(scene,sim_scene)
+                sim_scene.twoD_image = twoD_image
 
                 for i in range(0, satspots_number_of_frames):
                     sim_image = satspots_detector.generate_detector_image(sim_scene,satspots_exptime, full_frame=True,loc_x=loc_x, loc_y=loc_y)
@@ -138,8 +146,9 @@ def generate_observation_sequence ( scene, optics, detector, exp_time, n_frames,
                           
                 optics.remove_satspot(satspot_keywords=satspot_keywords)
             sim_scene = optics.get_host_star_psf(scene)  
-            if point_source_present:  
-                sim_scene = optics.inject_point_sources(scene, sim_scene) 
+            if point_source_present:
+                sim_scene = optics.inject_point_sources(scene, sim_scene)
+            sim_scene.twoD_image = twoD_image
         for i in range(0, n_frames):
             sim_image = detector.generate_detector_image(sim_scene,exp_time,full_frame=True,loc_x=loc_x, loc_y=loc_y)
             simulatedImage_list.append(copy.deepcopy(sim_image))
@@ -149,7 +158,10 @@ def generate_observation_sequence ( scene, optics, detector, exp_time, n_frames,
 
     return simulatedImage_list
 
-def generate_observation_scenario_from_cpgs(filepath, save_as_fits= False, save_as_list=False, output_dir=None, full_frame=False, loc_x=None, loc_y=None, point_source_info=None, output_dim=201, polaxis=0, fast_gain_mode='auto', gain_CIC_Q='roman' ):
+def generate_observation_scenario_from_cpgs(filepath, save_as_fits= False, save_as_list=False, output_dir=None, 
+                                            full_frame=False, loc_x=None, loc_y=None, point_source_info=None, 
+                                            output_dim=201, polaxis=0, fast_gain_mode='auto', gain_CIC_Q='roman',
+                                            twoD_scene_info=None):
     """Generates an observation scenario by loading instrument, scene, and visit
     information from a CPGS file.
 
@@ -164,6 +176,7 @@ def generate_observation_scenario_from_cpgs(filepath, save_as_fits= False, save_
         - full_frame (bool, optional): If True, a full-frame detector image will be generated.
         - loc_x (int): The horizontal coordinate (in pixels) of the center where the sub_frame will be inserted, needed when full_frame=True, and image from CorgiOptics has size is smaller than 1024×1024
         - loc_y (int): The vertical coordinate (in pixels) of the center where the sub_frame will be inserted, needed when full_frame=True, and image from CorgiOptics has size is smaller than 1024×1024
+        - twoD_scene_info (dict): A dictionary containing 2D scene information.
         - point_sources_info (list): A list of dictionaries, each representing an off-axis point source in the scene.
                              
     Returns:
@@ -178,9 +191,9 @@ def generate_observation_scenario_from_cpgs(filepath, save_as_fits= False, save_
     except ValueError:
         scene_target, optics, detector_target, visit_list, satellite_dict_target = inputs.load_cpgs_data(filepath,output_dim=output_dim, polaxis=polaxis, fast_gain_mode=fast_gain_mode, gain_CIC_Q=gain_CIC_Q)
 
-    if point_source_info is not None:
+    if point_source_info is not None or twoD_scene_info is not None:
         host_star_properties = {'Vmag': scene_target._host_star_Vmag, 'spectral_type': scene_target._host_star_sptype, 'magtype': scene_target._host_star_magtype, 'ref_flag': False}
-        scene_target = scene.Scene(host_star_properties, point_source_info)
+        scene_target = scene.Scene(host_star_properties, point_source_info,twoD_scene_info=twoD_scene_info)
 
     #Satellit spot configuration
     satspots_are_present = (satellite_dict_target is not None) 
@@ -224,7 +237,6 @@ def generate_observation_scenario_from_cpgs(filepath, save_as_fits= False, save_
                 contrast = contrast2
             case _:
                 raise KeyError('Unknown satellite spots configuration')
-
         satspot_keywords = {'num_pairs':2, 'sep_lamD': sep_lamD, 'angle_deg': angle_deg, 'contrast': contrast}
 
         detector_satspots_target = instrument.CorgiDetector(emccd_keywords={'em_gain':satellite_dict_target['satellite_spots_gain']}, photon_counting=False) 
@@ -232,7 +244,7 @@ def generate_observation_scenario_from_cpgs(filepath, save_as_fits= False, save_
             detector_satspots_reference = instrument.CorgiDetector(emccd_keywords={'em_gain':satellite_dict_reference['satellite_spots_gain']}, photon_counting=False) 
 
     prihdr, exthdr = mocks.create_default_L1_headers()
-    visit_id_root = prihdr['PROGNUM']+ prihdr['EXECNUM']+prihdr['CAMPAIGN']+prihdr['SEGMENT']+prihdr['OBSNUM']
+    visit_id_root =prihdr['PROGNUM']+ prihdr['EXECNUM']+prihdr['CAMPAIGN']+prihdr['SEGMENT']+prihdr['OBSNUM']
     for visit in visit_list:
         visit_id = visit_id_root + visit['visit_num']
         # make a new subfolder for each visit 

@@ -201,3 +201,32 @@ def test_generate_observation_scenario_from_cpgs():
 if __name__ == '__main__':
     test_generate_observation_sequence()
     test_generate_observation_scenario_from_cpgs()
+
+def test_generate_observation_sequence_keeps_twoD_image_with_satspots():
+    """The 2D scene (disk) must be in the satellite-spot frames and in the science frames that follow them."""
+    import types
+
+    disk = object()
+    class FakeOptics:
+        def get_host_star_psf(self, scene):
+            return types.SimpleNamespace(twoD_image=None)   # a fresh image each time, as in CorgiOptics
+        def simulate_2d_scene(self, scene, sim_scene=None, interpolate_prfs=False):
+            sim_scene.twoD_image = disk
+            return sim_scene
+        def add_satspot(self, satspot_keywords): pass
+        def remove_satspot(self, satspot_keywords): pass
+    class FakeDetector:
+        def __init__(self): self.seen = []
+        def generate_detector_image(self, sim_scene, exp_time, **kwargs):
+            self.seen.append(sim_scene.twoD_image)
+            return types.SimpleNamespace()
+    scene_with_disk = types.SimpleNamespace(twoD_scene_info={'disk_model_path': 'unused'})
+
+    for full_frame in (False, True):
+        detector, satspots_detector = FakeDetector(), FakeDetector()
+        observation.generate_observation_sequence(
+            scene_with_disk, FakeOptics(), detector, 1.0, 2,
+            satspots_are_present=True, satspots_detector=satspots_detector, satspots_exptime=1.0,
+            satspots_number_of_frames=2, satspot_keywords={}, full_frame=full_frame, loc_x=0, loc_y=0)
+        assert len(satspots_detector.seen) == 6 and len(detector.seen) == 2
+        assert all(d is disk for d in satspots_detector.seen + detector.seen)
