@@ -451,13 +451,26 @@ def load_cpgs_data(filepath, output_dim=201, polaxis=0, fast_gain_mode='auto', g
     satellite_dict_reference = None
     if obtain_satspots:
         satellite_spot_conf = int(cpgs_input.find('satellite_spots_pair_id').text)
+        # Spot geometry requested by the CPGS, e.g. "(sep1=13, angle1=0, fr1=1E-6, filt1=1F) (sep2=13, angle2=90, ...)":
+        # separation (lambda/D), angle (deg) and contrast of each spot pair. None when absent
+        # (the pair-ID table in observation.py is then used).
+        satellite_spots_geometry = None
+        command_info = cpgs_input.find('satellite_spots_command_info')
+        if command_info is not None and command_info.text:
+            number = r'([0-9.eE+-]+)'
+            pairs = re.findall(rf'sep\d+\s*=\s*{number}\s*,\s*angle\d+\s*=\s*{number}\s*,\s*fr\d+\s*=\s*{number}', command_info.text)
+            if pairs:
+                satellite_spots_geometry = {'sep_lamD': [float(p[0]) for p in pairs],
+                                            'angle_deg': [float(p[1]) for p in pairs],
+                                            'contrast': [float(p[2]) for p in pairs]}
         satellite_spots_gain_targ =  float(cpgs_input.find('satellite_spots_gain_targ').text)
         satellite_spots_frame_time_targ =  float(cpgs_input.find('satellite_spots_exptime_targ').text)
         satellite_spots_nframes_targ =  int(cpgs_input.find('satellite_spots_nframes_targ').text)
         satellite_dict_target = {'satellite_spot_conf':satellite_spot_conf,
                     'satellite_spots_gain':satellite_spots_gain_targ,
                     'satellite_spots_frame_time':satellite_spots_frame_time_targ,
-                    'satellite_spots_number_of_frames':satellite_spots_nframes_targ} 
+                    'satellite_spots_number_of_frames':satellite_spots_nframes_targ,
+                    'satellite_spots_geometry':satellite_spots_geometry}
         if reference_star_present: 
             satellite_spots_gain_ref =  float(cpgs_input.find('satellite_spots_gain').text)
             satellite_spots_frame_time_ref =  float(cpgs_input.find('satellite_spots_exptime').text)
@@ -465,7 +478,8 @@ def load_cpgs_data(filepath, output_dim=201, polaxis=0, fast_gain_mode='auto', g
             satellite_dict_reference = {'satellite_spot_conf':satellite_spot_conf,
                                   'satellite_spots_gain':satellite_spots_gain_ref,
                                   'satellite_spots_frame_time':satellite_spots_frame_time_ref,
-                                  'satellite_spots_number_of_frames':satellite_spots_nframe_ref}
+                                  'satellite_spots_number_of_frames':satellite_spots_nframe_ref,
+                                  'satellite_spots_geometry':satellite_spots_geometry}
     else:
         satellite_dict = None    
     # Create visits
@@ -480,7 +494,9 @@ def load_cpgs_data(filepath, output_dim=201, polaxis=0, fast_gain_mode='auto', g
             else:
                 isReference = False
             excam = visit.find('cgi_excam')
-            roll_angle = float(visit.find('position_angle').text)
+            # Some CPGS files (e.g. RefSnap) give no position_angle for science visits: use 0
+            position_angle = visit.find('position_angle')
+            roll_angle = float(position_angle.text) if position_angle is not None and position_angle.text else 0.0
 
             visit_num = visit.attrib['number']
             for i in range(0,3-len(visit_num)):
@@ -508,7 +524,8 @@ def load_cpgs_data(filepath, output_dim=201, polaxis=0, fast_gain_mode='auto', g
             'roll_angle':roll_angle, 
             'visit_num':visit_num, 
             'isReference':isReference,
-            'vistype': visit_type}
+            'vistype': visit_type,
+            'prism': prism}
 
 
             visit_list.append(visit_dict)

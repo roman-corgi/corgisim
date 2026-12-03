@@ -237,7 +237,15 @@ def generate_observation_scenario_from_cpgs(filepath, save_as_fits= False, save_
                 contrast = contrast2
             case _:
                 raise KeyError('Unknown satellite spots configuration')
-        satspot_keywords = {'num_pairs':2, 'sep_lamD': sep_lamD, 'angle_deg': angle_deg, 'contrast': contrast}
+        num_pairs = 2
+        # The CPGS command info gives the actual separation, angle and contrast of each spot pair;
+        # use it in preference to the pair-ID table above, which is only a fallback.
+        geometry = satellite_dict_target.get('satellite_spots_geometry')
+        if geometry is not None:
+            sep_lamD, angle_deg, contrast = geometry['sep_lamD'], geometry['angle_deg'], geometry['contrast']
+            num_pairs = len(angle_deg)
+
+        satspot_keywords = {'num_pairs':num_pairs, 'sep_lamD': sep_lamD, 'angle_deg': angle_deg, 'contrast': contrast}
 
         detector_satspots_target = instrument.CorgiDetector(emccd_keywords={'em_gain':satellite_dict_target['satellite_spots_gain']}, photon_counting=False) 
         if 'satellite_dict_reference' in locals():
@@ -254,6 +262,11 @@ def generate_observation_scenario_from_cpgs(filepath, save_as_fits= False, save_
             os.makedirs(subfolder_path, exist_ok=True)
 
         optics.roll_angle = visit['roll_angle']
+        # Polarimetry: each visit sets its own Wollaston prism (POL0 or POL45); the optics
+        # are built once, so update the prism here. (Spectroscopy prisms are fixed at setup.)
+        if optics.cgi_mode == 'excam' and visit['prism'] != optics.prism:
+            optics.prism = visit['prism']
+            optics.optics_keywords['prism'] = visit['prism']
         simulatedImage_visit = []
         if visit['isReference']:
             simulatedImage_visit = generate_observation_sequence(scene_reference, optics, detector_reference,  visit['exp_time'], visit['number_of_frames'], 

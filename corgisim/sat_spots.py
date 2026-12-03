@@ -54,9 +54,13 @@ def add_cos_pattern_dm(dm_volts, num_pairs=2, sep_lamD=7, angle_deg=[0,90], cont
 
     # prepare the other satellite spot parameters
     if isinstance(sep_lamD, (int, float)):
-        sep_lamD_list = [sep_lamD]*num_pairs 
+        sep_lamD_list = [sep_lamD]*num_pairs
+    else:
+        sep_lamD_list = list(sep_lamD)
     if isinstance(contrast, (int, float)):
         contrast_list = [contrast]*num_pairs
+    else:
+        contrast_list = list(contrast)
 
     # Initialize output map
     dm_volts_with_pattern = dm_volts.copy()

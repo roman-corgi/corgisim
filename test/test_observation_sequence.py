@@ -202,6 +202,22 @@ if __name__ == '__main__':
     test_generate_observation_sequence()
     test_generate_observation_scenario_from_cpgs()
 
+def test_generate_observation_scenario_from_cpgs_prism_per_visit(monkeypatch):
+    """Each polarimetry visit is simulated with its own Wollaston prism (sequence mocked to keep this fast)."""
+    script_dir = os.getcwd()
+    abs_path = os.path.join(script_dir, 'test/test_data/cpgs_ref_pol_satspots.xml')
+
+    prisms = []
+    def fake_sequence(scene, optics, detector, exp_time, n_frames, **kwargs):
+        prisms.append((optics.prism, optics.optics_keywords['prism']))
+        return []
+    monkeypatch.setattr(observation, 'generate_observation_sequence', fake_sequence)
+
+    observation.generate_observation_scenario_from_cpgs(abs_path, output_dim=51, fast_gain_mode=True, gain_CIC_Q=0.0)
+    # Setup visit (no Wollaston) followed by alternating POL0 / POL45 visits
+    assert [p[0] for p in prisms] == ['None', 'POL0', 'POL45', 'POL0', 'POL45', 'POL0', 'POL45']
+    assert all(a == b for a, b in prisms)
+
 def test_generate_observation_sequence_keeps_twoD_image_with_satspots():
     """The 2D scene (disk) must be in the satellite-spot frames and in the science frames that follow them."""
     import types
