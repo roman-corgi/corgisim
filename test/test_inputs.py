@@ -28,7 +28,13 @@ def test_cpgs_loading():
     scene_target, optics, detector_target, visit_list, satellite_dict_target = inputs.load_cpgs_data(abs_path)  
     assert detector_target.emccd_keywords['em_gain'] == 1000
 
-    
+    # Test autogain with  reference
+    filepath = 'test/test_data/cpgs_autogain_with_reference.xml'
+    abs_path =  os.path.join(script_dir, '..', filepath)
+
+    scene_target, scene_reference, optics, detector_target, detector_reference, visit_list, satellite_dict_target, satellite_dict_reference = inputs.load_cpgs_data(abs_path)  
+    assert detector_reference.emccd_keywords['em_gain'] == 1000
+
     # Test object creation 
     filepath = 'test/test_data/cpgs_ref_pol_satspots.xml'
     abs_path =  os.path.join(script_dir, '..', filepath)
