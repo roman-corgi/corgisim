@@ -7,8 +7,122 @@ import numpy as np
 import proper
 import roman_preflight_proper
 import types
+import os
+import re
+import warnings
+import eetc
+from eetc.cgi_eetc import CGIEETC
 
 MAS_PIX = 500E-9 * 360.0 * 3600.0 / (2 * np.pi * 2.363) * 1000 / 2
+
+# Above this analog EM gain, autogain also tries photon counting and keeps whichever mode gives the higher SNR
+EETC_PC_GAIN_THRESHOLD = 1000
+# EETC pointer for continuous-frame EXCAM observations (CPGS exposure_duration is a continuous-frame duration)
+EETC_POINTER_PATH = os.path.join(eetc.lib_dir, 'pointer_cont_frames.yaml')
+
+def _eetc_sequence_name(cgi_eetc, cor_type, bandpass):
+    """Find the EETC observing sequence matching a corgisim coronagraph mode and CFAM filter.
+
+    EETC has no occulted sequences, so this returns the unocculted, flattened-DM sequence with the
+    same pupil/Lyot (SPAM/LSAM) configuration and CFAM filter; the coronagraph attenuation is applied
+    through EETC's scale factors.
+
+    Args:
+        cgi_eetc (eetc.cgi_eetc.CGIEETC): EETC instance (provides the sequence definitions).
+        cor_type (str): corgisim coronagraph type, e.g. 'hlc_band1', 'spc-wide_band1', 'spc-spec_band3'.
+        bandpass (str): CFAM filter, e.g. '1F'.
+
+    Returns:
+        str: EETC sequence name.
+    """
+    if cor_type.startswith('hlc'):
+        spam_lsam = 'open_spam_nfov_lsam'
+    elif cor_type.startswith('spc-wide'):
+        spam_lsam = 'wfov_spam_wfov_lsam'
+    elif cor_type.startswith('spc-spec'):
+        spam_lsam = 'spec_spam_spec_lsam'
+    else:
+        raise NotImplementedError(f"No EETC sequence mapping for cor_type {cor_type}")
+
+    for name, seq in cgi_eetc.sequences.items():
+        if (seq['mode'] == 'excam_imaging' and seq['spam_lsam'] == spam_lsam and seq['cfam'] == bandpass
+                and seq['fpam'].startswith('open') and seq['fsam'] == 'open' and seq['dpam'] == 'imaging_lens'
+                and 'flattened' in seq['dms'] and 'pattern' not in seq['dms']):
+            return name
+    raise ValueError(f"No EETC sequence found for cor_type {cor_type} and bandpass {bandpass}")
+
+def _eetc_grid_spectral_types():
+    """Spectral types available in EETC's stellar flux grid."""
+    return tuple(CGIEETC(mag=5.0, phot='v', spt='G0V', pointer_path=EETC_POINTER_PATH).flux_grid_spts)
+
+def _eetc_spectral_type(sptype):
+    """Convert a CPGS spectral type (e.g. 'K2') to one in EETC's stellar flux grid (e.g. 'K2V').
+
+    CPGS files give no luminosity class, so main sequence (V) is assumed when none is present.
+    If the type is not in the grid, the nearest subtype of the same class and luminosity class is used.
+    """
+    spt = sptype.upper() if re.search(r'[IV]', sptype[1:].upper()) else sptype.upper() + 'V'
+    grid = _eetc_grid_spectral_types()
+    if spt in grid:
+        return spt
+    match = re.match(r'([OBAFGKM])(\d+(?:\.\d+)?)(.*)', spt)
+    if match is None:
+        raise ValueError(f"Cannot interpret spectral type {sptype} for EETC")
+    letter, subtype, lum = match.group(1), float(match.group(2)), match.group(3)
+    candidates = []
+    for grid_spt in grid:
+        grid_match = re.match(r'([OBAFGKM])(\d+(?:\.\d+)?)(.*)', grid_spt)
+        if grid_match and grid_match.group(1) == letter and grid_match.group(3) == lum:
+            candidates.append((abs(float(grid_match.group(2)) - subtype), float(grid_match.group(2)), grid_spt))
+    if not candidates:
+        raise ValueError(f"No spectral type close to {sptype} in the EETC flux grid")
+    nearest = min(candidates)[2]
+    warnings.warn(f"Spectral type {spt} is not in the EETC flux grid; using {nearest}.")
+    return nearest
+
+def eetc_autogain(vmag, sptype, cor_type, bandpass, t_tot, scale, scale_bright):
+    """Compute EXCAM settings (EM gain, frame time, number of frames) with EETC for a fixed total exposure time.
+
+    Runs the analog optimization first. If the analog EM gain is above EETC_PC_GAIN_THRESHOLD, the photon-counting
+    optimization is also run, and whichever gives the higher SNR per pixel is kept.
+
+    Args:
+        vmag (float): host star V magnitude.
+        sptype (str): host star spectral type, e.g. 'K2' or 'K2V'.
+        cor_type (str): corgisim coronagraph type.
+        bandpass (str): CFAM filter, e.g. '1F'.
+        t_tot (float): total exposure time in seconds (CPGS exposure_duration).
+        scale (float): flux of the pixel of interest relative to the unocculted stellar peak (e.g. planet contrast).
+        scale_bright (float): flux of the brightest pixel relative to the unocculted stellar peak; sets the saturation limit.
+
+    Returns:
+        dict: 'em_gain', 'exp_time', 'number_of_frames', 'photon_counting', 'snr'.
+    """
+    cgi_eetc = CGIEETC(mag=vmag, phot='v', spt=_eetc_spectral_type(sptype), pointer_path=EETC_POINTER_PATH)
+    sequence_name = _eetc_sequence_name(cgi_eetc, cor_type, bandpass)
+
+    n_frames, exp_time, gain, snr, _ = cgi_eetc.calc_const_int_time(sequence_name, t_tot, scale=scale, scale_bright=scale_bright)
+    photon_counting = False
+    if gain > EETC_PC_GAIN_THRESHOLD:
+        try:
+            n_frames_pc, exp_time_pc, gain_pc, snr_pc, _ = cgi_eetc.calc_pc_const_int_time(sequence_name, t_tot, scale=scale, scale_bright=scale_bright)
+            if snr_pc > snr:
+                n_frames, exp_time, gain, snr, photon_counting = n_frames_pc, exp_time_pc, gain_pc, snr_pc, True
+        except Exception as err:
+            warnings.warn(f"EETC photon-counting optimization failed ({err}); using analog settings.")
+
+    return {'em_gain': float(gain), 'exp_time': float(exp_time), 'number_of_frames': int(np.round(n_frames)),
+            'photon_counting': photon_counting, 'snr': float(snr)}
+
+def eetc_unocculted_peak_rate(vmag, sptype, cor_type, bandpass):
+    """Peak-pixel count rate (photoelectrons/s) of the unocculted star, from EETC.
+
+    EETC's `scale` and `scale_bright` are fractions of this rate, so dividing a simulated image by it
+    gives the scale factors EETC expects.
+    """
+    cgi_eetc = CGIEETC(mag=vmag, phot='v', spt=_eetc_spectral_type(sptype), pointer_path=EETC_POINTER_PATH)
+    _, peak_rate = cgi_eetc.calc_flux_rate(_eetc_sequence_name(cgi_eetc, cor_type, bandpass))
+    return float(peak_rate)
 class Input():
     """
     A class that holds all the information necessary for a simulation.
@@ -375,17 +489,16 @@ def load_cpgs_data(filepath, output_dim=201, polaxis=0, fast_gain_mode='auto', g
         em_gain = float(cpgs_input.find('target_gain').text)
         detector_target = instrument.CorgiDetector(emccd_keywords={'em_gain':em_gain, 'fast_gain_mode': fast_gain_mode, 'gain_CIC_Q': gain_CIC_Q}, photon_counting=photon_counting) 
     elif (cpgs_input.find('target_autogain').text == '1'):
-        #TO DO use eetc for better gain approximation
-        
-        detector_target = instrument.CorgiDetector(emccd_keywords={'em_gain':1000, 'fast_gain_mode': fast_gain_mode, 'gain_CIC_Q': gain_CIC_Q}, photon_counting=True)        #TO DO: have a approximate autogain using eetc
+        # Placeholder detector; replaced by the EETC detector after the visit loop
+        detector_target = instrument.CorgiDetector(emccd_keywords={'em_gain':1000, 'fast_gain_mode': fast_gain_mode, 'gain_CIC_Q': gain_CIC_Q}, photon_counting=True)
     if reference_star_present :
         if (cpgs_input.find('reference_autogain').text == '0'):
             photon_counting = (cpgs_input.find('reference_pcounting').text=='1')
             em_gain = float(cpgs_input.find('reference_gain').text)   
             detector_reference = instrument.CorgiDetector(emccd_keywords={'em_gain':em_gain, 'fast_gain_mode': fast_gain_mode, 'gain_CIC_Q': gain_CIC_Q}, photon_counting=photon_counting) 
         elif (cpgs_input.find('reference_autogain').text == '1'):
-            detector_target = instrument.CorgiDetector(emccd_keywords={'em_gain':1000, 'fast_gain_mode': fast_gain_mode, 'gain_CIC_Q': gain_CIC_Q}, photon_counting=True)        #TO DO: have a approximate autogain using eetc
-            #TO DO: have a approximate autogain using eetc
+            # Placeholder detector; replaced by the EETC detector after the visit loop
+            detector_reference = instrument.CorgiDetector(emccd_keywords={'em_gain':1000, 'fast_gain_mode': fast_gain_mode, 'gain_CIC_Q': gain_CIC_Q}, photon_counting=True)
 
     #Color filter
     bandpass = cpgs_input.find('howfsc_cfam_pos').text
@@ -510,19 +623,25 @@ def load_cpgs_data(filepath, output_dim=201, polaxis=0, fast_gain_mode='auto', g
  
             else:
                 prism = 'None'
-            if (excam.find('auto_gain').text == 'Y'):
-                #Only one frame, exp_time in hours
-                # TO DO : have a better approximation
-                number_of_frames = 1
-                exp_time = float(excam.find('exposure_duration').text)*3600
+            autogain = (excam.find('auto_gain').text == 'Y')
+            if autogain:
+                # EETC chooses EM gain, frame time, number of frames and photon counting for the fixed total
+                # exposure time (exposure_duration, in seconds). It needs the simulated scene (see
+                # observation.autogain_scales), so it is run later, in generate_observation_scenario_from_cpgs.
+                number_of_frames = None
+                exp_time = None
+                exposure_duration = float(excam.find('exposure_duration').text)
             else:
                 number_of_frames = int(excam.find('number_of_frames').text)
                 exp_time =  float(excam.find('frame_time').text)
+                exposure_duration = None
 
             visit_dict = {'number_of_frames': number_of_frames,
-            'exp_time': exp_time, 
-            'roll_angle':roll_angle, 
-            'visit_num':visit_num, 
+            'exp_time': exp_time,
+            'autogain': autogain,
+            'exposure_duration': exposure_duration,
+            'roll_angle':roll_angle,
+            'visit_num':visit_num,
             'isReference':isReference,
             'vistype': visit_type,
             'prism': prism}

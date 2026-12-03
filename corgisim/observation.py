@@ -6,6 +6,69 @@ from corgisim import scene, instrument, inputs, observation, outputs
 from corgidrp import mocks
 import warnings
 import copy
+import numpy as np
+
+def autogain_scales(scene, optics, peak_rate):
+    """Simulate one noiseless image and return the EETC flux scale factors for autogain.
+
+    Both factors are fractions of the unocculted stellar peak-pixel rate (`peak_rate`, photoelectrons/s):
+        - scale_bright: brightest pixel of the whole image (star + point sources + 2D scene).
+        - scale: brightest pixel of the point sources and 2D scene alone; equal to scale_bright
+          when the scene has neither.
+
+    Args:
+        scene (corgisim.scene.Scene): scene to simulate.
+        optics (corgisim.instrument.CorgiOptics): optics, already set to the roll angle and prism wanted.
+        peak_rate (float): unocculted stellar peak-pixel rate from EETC (inputs.eetc_unocculted_peak_rate).
+
+    Returns:
+        tuple: (scale, scale_bright)
+    """
+    sim_scene = optics.get_host_star_psf(scene)
+    image = sim_scene.host_star_image.data.copy()
+    others = np.zeros_like(image)
+    if hasattr(scene, 'point_source_dra') or hasattr(scene, 'point_source_ddec'):
+        sim_scene = optics.inject_point_sources(scene, sim_scene)
+        others += sim_scene.point_source_image.data
+    if scene.twoD_scene_info is not None:
+        sim_scene = optics.simulate_2d_scene(scene, sim_scene=sim_scene, interpolate_prfs=True)
+        others += sim_scene.twoD_image.data
+    image += others
+
+    scale_bright = image.max() / peak_rate
+    scale = others.max() / peak_rate if others.max() > 0 else scale_bright
+    return min(scale, scale_bright), scale_bright
+
+def _run_autogain(visit, scene, optics, autogain_state, fast_gain_mode, gain_CIC_Q):
+    """Fill in an autogain visit's frame time and number of frames with EETC, and return the star's detector.
+
+    The first autogain visit of each star simulates one image to get the flux scale factors; the other
+    visits of that star reuse them. All autogain visits of a star share one detector, so they must get
+    the same EM gain and photon-counting mode from EETC.
+    """
+    vmag, sptype = scene._host_star_Vmag, scene._host_star_sptype
+    cor_type, bandpass = optics.cor_type, optics.bandpass_header
+    state = autogain_state.get(visit['isReference'])
+    if state is None:
+        peak_rate = inputs.eetc_unocculted_peak_rate(vmag, sptype, cor_type, bandpass)
+        scale, scale_bright = autogain_scales(scene, optics, peak_rate)
+        print(f"Autogain {'reference' if visit['isReference'] else 'target'}: scale={scale:.3e}, scale_bright={scale_bright:.3e}")
+        state = {'scales': (scale, scale_bright), 'settings': None, 'detector': None}
+        autogain_state[visit['isReference']] = state
+
+    result = inputs.eetc_autogain(vmag, sptype, cor_type, bandpass, visit['exposure_duration'], *state['scales'])
+    visit['number_of_frames'] = result['number_of_frames']
+    visit['exp_time'] = result['exp_time']
+    settings = (result['em_gain'], result['photon_counting'])
+    if state['settings'] is None:
+        state['settings'] = settings
+        state['detector'] = instrument.CorgiDetector(emccd_keywords={'em_gain': result['em_gain'], 'fast_gain_mode': fast_gain_mode, 'gain_CIC_Q': gain_CIC_Q},
+                                                     photon_counting=result['photon_counting'])
+    elif state['settings'] != settings:
+        raise ValueError("Autogain visits of the same star have different exposure_duration values, "
+                         "so EETC gives them different detector settings; this is not supported.")
+    return state['detector']
+
 def generate_observation_sequence ( scene, optics, detector, exp_time, n_frames, 
                                     satspots_are_present = False, satspots_detector = None, satspots_exptime = None, satspots_number_of_frames = None, satspot_keywords = None,
                                     vistype = 'CGIVST_TDD_OBS', visit_id= '0200001001001001001', save_as_fits= False, output_dir=None, full_frame= False, loc_x=None, loc_y=None):
@@ -251,6 +314,7 @@ def generate_observation_scenario_from_cpgs(filepath, save_as_fits= False, save_
         if 'satellite_dict_reference' in locals():
             detector_satspots_reference = instrument.CorgiDetector(emccd_keywords={'em_gain':satellite_dict_reference['satellite_spots_gain']}, photon_counting=False) 
 
+    autogain_state = {}  # isReference -> EETC scale factors, detector settings and detector
     prihdr, exthdr = mocks.create_default_L1_headers()
     visit_id_root =prihdr['PROGNUM']+ prihdr['EXECNUM']+prihdr['CAMPAIGN']+prihdr['SEGMENT']+prihdr['OBSNUM']
     for visit in visit_list:
@@ -267,6 +331,14 @@ def generate_observation_scenario_from_cpgs(filepath, save_as_fits= False, save_
         if optics.cgi_mode == 'excam' and visit['prism'] != optics.prism:
             optics.prism = visit['prism']
             optics.optics_keywords['prism'] = visit['prism']
+        # Autogain: EETC sets the frame time, number of frames and detector gain for this visit
+        if visit['autogain']:
+            star_detector = _run_autogain(visit, scene_reference if visit['isReference'] else scene_target, optics,
+                                          autogain_state, fast_gain_mode, gain_CIC_Q)
+            if visit['isReference']:
+                detector_reference = star_detector
+            else:
+                detector_target = star_detector
         simulatedImage_visit = []
         if visit['isReference']:
             simulatedImage_visit = generate_observation_sequence(scene_reference, optics, detector_reference,  visit['exp_time'], visit['number_of_frames'], 

@@ -202,6 +202,79 @@ if __name__ == '__main__':
     test_generate_observation_sequence()
     test_generate_observation_scenario_from_cpgs()
 
+def test_generate_observation_scenario_from_cpgs_autogain(monkeypatch):
+    """Autogain visits are simulated with the EETC detector settings (EETC mocked to keep this fast)."""
+    script_dir = os.getcwd()
+    abs_path = os.path.join(script_dir, 'test/test_data/cpgs_autogain.xml')
+
+    eetc_settings = {'em_gain': 1500.0, 'exp_time': 2.0, 'number_of_frames': 3, 'photon_counting': True, 'snr': 1.0}
+    eetc_calls = []
+    def fake_eetc_autogain(*args):
+        eetc_calls.append(args)
+        return dict(eetc_settings)
+    monkeypatch.setattr(inputs, 'eetc_autogain', fake_eetc_autogain)
+    monkeypatch.setattr(inputs, 'eetc_unocculted_peak_rate', lambda *args: 1000.0)
+    scale_calls = []
+    def fake_autogain_scales(scene, optics, peak_rate):
+        scale_calls.append(peak_rate)
+        return 2e-6, 3e-5
+    monkeypatch.setattr(observation, 'autogain_scales', fake_autogain_scales)
+
+    calls = []
+    def fake_sequence(scene, optics, detector, exp_time, n_frames, **kwargs):
+        calls.append((detector.emccd_keywords_default['em_gain'], detector.photon_counting, exp_time, n_frames,
+                      kwargs['satspots_detector'].emccd_keywords_default['em_gain']))
+        return []
+    monkeypatch.setattr(observation, 'generate_observation_sequence', fake_sequence)
+
+    observation.generate_observation_scenario_from_cpgs(abs_path, output_dim=51, fast_gain_mode=True, gain_CIC_Q=0.0)
+    assert len(calls) > 0
+    for em_gain, photon_counting, exp_time, n_frames, satspot_gain in calls:
+        assert (em_gain, photon_counting, exp_time, n_frames) == (1500.0, True, 2.0, 3)
+        # Sat-spot frames keep the CPGS settings
+        assert satspot_gain == 1.0
+    # One image per star (this CPGS has a target only), and EETC gets its scale factors
+    assert scale_calls == [1000.0]
+    assert len(eetc_calls) == len(calls)
+    for args in eetc_calls:
+        assert args[-2:] == (2e-6, 3e-5)
+
+def test_autogain_scales():
+    """scale_bright is the brightest pixel of the whole image, scale the brightest of planets + disk."""
+    from types import SimpleNamespace
+
+    star = np.zeros((5, 5)); star[0, 0] = 100.0
+    planet = np.zeros((5, 5)); planet[1, 1] = 5.0
+    disk = np.zeros((5, 5)); disk[1, 1] = 3.0; disk[2, 2] = 8.0
+
+    class FakeOptics:
+        def get_host_star_psf(self, scene):
+            return SimpleNamespace(host_star_image=SimpleNamespace(data=star.copy()))
+        def inject_point_sources(self, scene, sim_scene):
+            sim_scene.point_source_image = SimpleNamespace(data=planet.copy())
+            return sim_scene
+        def simulate_2d_scene(self, scene, sim_scene=None, interpolate_prfs=False):
+            sim_scene.twoD_image = SimpleNamespace(data=disk.copy())
+            return sim_scene
+
+    peak_rate = 1000.0
+    star_only = SimpleNamespace(twoD_scene_info=None)
+    with_planet_and_disk = SimpleNamespace(point_source_dra=[1.0], twoD_scene_info={})
+
+    # No planets or disk: scale = scale_bright
+    scale, scale_bright = observation.autogain_scales(star_only, FakeOptics(), peak_rate)
+    assert scale_bright == pytest.approx(0.1) and scale == scale_bright
+
+    # Planet + disk: the planet and disk overlap at (1,1) (5+3=8) and the disk peaks at (2,2) (8)
+    scale, scale_bright = observation.autogain_scales(with_planet_and_disk, FakeOptics(), peak_rate)
+    assert scale == pytest.approx(0.008)
+    assert scale_bright == pytest.approx(0.1)
+
+    # A disk brighter than the star everywhere else: scale_bright comes from the summed image
+    star[0, 0] = 1.0
+    scale, scale_bright = observation.autogain_scales(with_planet_and_disk, FakeOptics(), peak_rate)
+    assert scale_bright == pytest.approx(0.008) and scale == pytest.approx(0.008)
+
 def test_generate_observation_scenario_from_cpgs_prism_per_visit(monkeypatch):
     """Each polarimetry visit is simulated with its own Wollaston prism (sequence mocked to keep this fast)."""
     script_dir = os.getcwd()

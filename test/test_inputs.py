@@ -20,13 +20,13 @@ def test_cpgs_loading():
         scene_target, scene_reference, optics, detector_target, detector_reference, visit_list, satellite_dict_target, satellite_dict_reference = inputs.load_cpgs_data(abs_path)  
     assert str(excinfo.value) == abs_path +" is not an xml file." 
 
-    # Test autogain default values
-    # # TO DO: give automatic gain through eetc
+    # Autogain: the detector here is a placeholder; observation.generate_observation_scenario_from_cpgs
+    # replaces it with the EETC settings (see test_cpgs_autogain_visits_target)
     filepath = 'test/test_data/cpgs_autogain.xml'
     abs_path =  os.path.join(script_dir, '..', filepath)
 
-    scene_target, optics, detector_target, visit_list, satellite_dict_target = inputs.load_cpgs_data(abs_path)  
-    assert detector_target.emccd_keywords['em_gain'] == 1000
+    scene_target, optics, detector_target, visit_list, satellite_dict_target = inputs.load_cpgs_data(abs_path)
+    assert isinstance(detector_target, instrument.CorgiDetector)
 
     
     # Test object creation 
@@ -236,3 +236,109 @@ if __name__ == '__main__':
     test_cpgs_loading()
     test_input()
     test_input_from_cpgs()
+
+
+def _autogain_cpgs_variant(tmp_path):
+    """Copy of cpgs_ref_wfov_satspots.xml with target and reference autogain turned on and a
+    satellite_spots_command_info entry, as in a real autogain CPGS."""
+    script_dir = os.path.dirname(__file__)
+    with open(os.path.join(script_dir, 'test_data', 'cpgs_ref_wfov_satspots.xml')) as f:
+        text = f.read()
+    text = text.replace('<target_autogain>0</target_autogain>', '<target_autogain>1</target_autogain>')
+    text = text.replace('<reference_autogain>0</reference_autogain>', '<reference_autogain>1</reference_autogain>')
+    text = text.replace('<auto_gain>N</auto_gain>', '<auto_gain>Y</auto_gain>')
+    text = text.replace('<satellite_spots_pair_id>1</satellite_spots_pair_id>\n      <satellite_spots_redefine>',
+                        '<satellite_spots_pair_id>1</satellite_spots_pair_id>\n      <satellite_spots_command_info>(sep1=13, angle1=0, fr1=1E-6, filt1=1F) (sep2=13, angle2=90, fr2=1E-6, filt2=1F)</satellite_spots_command_info>\n      <satellite_spots_redefine>')
+    assert 'satellite_spots_command_info' in text and '<reference_autogain>1</reference_autogain>' in text
+    path = tmp_path / 'cpgs_autogain_ref.xml'
+    path.write_text(text)
+    return str(path)
+
+
+def _assert_autogain_visits_deferred(visit_list, durations):
+    # EETC needs the simulated scene (observation.autogain_scales), so load_cpgs_data only flags
+    # autogain visits and keeps their fixed total time; frame time and frame count are filled in later
+    assert len(visit_list) == len(durations)
+    for visit, duration in zip(visit_list, durations):
+        assert visit['autogain'] is True
+        assert visit['exposure_duration'] == duration
+        assert visit['exp_time'] is None and visit['number_of_frames'] is None
+
+
+def test_cpgs_autogain_visits_target():
+    import xml.etree.ElementTree as ET
+    script_dir = os.path.dirname(__file__)
+    abs_path = os.path.join(script_dir, '..', 'test/test_data/cpgs_autogain.xml')
+    durations = [float(e.text) for e in ET.parse(abs_path).getroot().iter('exposure_duration')]
+
+    scene_target, optics, detector_target, visit_list, satellite_dict_target = inputs.load_cpgs_data(abs_path)
+    _assert_autogain_visits_deferred(visit_list, durations)
+    # No command info in this CPGS: sat-spot geometry falls back to the pair-ID table
+    assert satellite_dict_target['satellite_spots_geometry'] is None
+
+
+def test_cpgs_autogain_visits_reference(tmp_path):
+    import xml.etree.ElementTree as ET
+    abs_path = _autogain_cpgs_variant(tmp_path)
+    durations = [float(e.text) for e in ET.parse(abs_path).getroot().iter('exposure_duration')]
+
+    scene_target, scene_reference, optics, detector_target, detector_reference, visit_list, satellite_dict_target, satellite_dict_reference = inputs.load_cpgs_data(abs_path, output_dim=51)
+    assert isinstance(detector_reference, instrument.CorgiDetector)
+    _assert_autogain_visits_deferred(visit_list, durations)
+
+    # Sat-spot exposure settings still come from the CPGS; geometry from the command info
+    expected = {'sep_lamD': [13.0, 13.0], 'angle_deg': [0.0, 90.0], 'contrast': [1e-6, 1e-6]}
+    assert satellite_dict_target['satellite_spots_geometry'] == expected
+    assert satellite_dict_reference['satellite_spots_geometry'] == expected
+
+
+def test_eetc_sequence_and_spectral_type():
+    from eetc.cgi_eetc import CGIEETC
+    cgi_eetc = CGIEETC(mag=5.0, phot='v', spt='G0V', pointer_path=inputs.EETC_POINTER_PATH)
+    assert inputs._eetc_sequence_name(cgi_eetc, 'spc-wide_band1', '1F') == 'WFOV_WFOV_1F_FLATDMS'
+    for cor_type, bandpass in [('hlc_band1', '1F'), ('spc-wide_band4', '4F'), ('spc-spec_band3', '3F')]:
+        seq = cgi_eetc.sequences[inputs._eetc_sequence_name(cgi_eetc, cor_type, bandpass)]
+        assert seq['cfam'] == bandpass and seq['fsam'] == 'open' and 'flattened' in seq['dms']
+    with pytest.raises(ValueError):
+        inputs._eetc_sequence_name(cgi_eetc, 'spc-wide_band1', '2F')
+
+    assert inputs._eetc_spectral_type('K2') == 'K2V'
+    assert inputs._eetc_spectral_type('K2V') == 'K2V'
+    assert inputs._eetc_spectral_type('B9IV') == 'B9IV'
+    # Not in the grid: nearest subtype of the same class (G1 -> G0V, ties go to the earlier subtype)
+    with pytest.warns(UserWarning):
+        assert inputs._eetc_spectral_type('G1') == 'G0V'
+    with pytest.warns(UserWarning):
+        assert inputs._eetc_spectral_type('K5') == 'K4V'
+
+
+def test_eetc_photon_counting_switch(monkeypatch):
+    """Photon counting is only tried above EETC_PC_GAIN_THRESHOLD, and kept only if its SNR is higher."""
+    class FakeEETC:
+        sequences = {'SEQ': {'mode': 'excam_imaging', 'spam_lsam': 'wfov_spam_wfov_lsam', 'cfam': '1F', 'fpam': 'open_12',
+                             'fsam': 'open', 'dpam': 'imaging_lens', 'dms': 'spc_wide_flattened'}}
+        flux_grid_spts = ['G0V']
+        analog = None
+        pc = None
+        def __init__(self, **kwargs):
+            pass
+        def calc_const_int_time(self, *args, **kwargs):
+            return FakeEETC.analog
+        def calc_pc_const_int_time(self, *args, **kwargs):
+            return FakeEETC.pc
+
+    monkeypatch.setattr(inputs, 'CGIEETC', FakeEETC)
+    args = (5.0, 'G0', 'spc-wide_band1', '1F', 100.0, 1e-8, 3e-8)
+
+    # Low analog gain: photon counting not tried
+    FakeEETC.analog, FakeEETC.pc = (10, 10.0, 500.0, 5.0, 100.0), (50, 2.0, 5000.0, 50.0, 100.0)
+    assert inputs.eetc_autogain(*args)['photon_counting'] is False
+
+    # High analog gain, better photon-counting SNR: photon counting kept
+    FakeEETC.analog = (10, 10.0, 3000.0, 5.0, 100.0)
+    result = inputs.eetc_autogain(*args)
+    assert result['photon_counting'] is True and result['em_gain'] == 5000.0 and result['number_of_frames'] == 50
+
+    # High analog gain, worse photon-counting SNR: analog kept
+    FakeEETC.pc = (50, 2.0, 5000.0, 1.0, 100.0)
+    assert inputs.eetc_autogain(*args)['photon_counting'] is False
