@@ -354,6 +354,8 @@ def _simulate_2d_scene_disk_roll_before_convolution(disk, roll_angle):
     mock_optics.res_mas = 100.0
     mock_optics.cgi_mode = "excam"
     mock_optics.roll_angle = roll_angle
+    mock_optics.prism = 'None'   # imaging mode (otherwise a Mock attribute)
+    mock_optics._rotate_2d_scene = lambda data, angle: CorgiOptics._rotate_2d_scene(mock_optics, data, angle)
 
     def mock_getdata(path, *args, **kwargs):
         """Return disk for disk-model loads; a valid-shaped PRF cube otherwise."""
@@ -589,3 +591,5 @@ def test_one_pixel_disk_matches_point_source_flux(offset_pix, tmp_path):
 
     # Shift: same brightest pixel (off-axis the PSF core, on-axis the brightest speckle)
     assert peak_disk == peak_point, f"peak pixel disk={peak_disk}, point={peak_point}"
+
+

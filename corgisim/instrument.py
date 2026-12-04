@@ -1404,6 +1404,95 @@ class CorgiOptics():
         if self.cgi_mode == 'spec':
             self.slit_x_offset_mas, self.slit_y_offset_mas = skycoord_to_excamcoord(self.slit_ra_offset_mas, self.slit_dec_offset_mas, value)
 
+    def _rotate_2d_scene(self, data, roll_angle):
+        """
+        Spatially rotate a 2D image (ny, nx) or each plane of a cube (k, ny, nx) by
+        `roll_angle` degrees, preserving the total flux of the first plane.
+
+        For a Stokes cube the flux-rescaling factor is computed from Stokes I and
+        applied to every plane, so the fractional polarization is unchanged.
+
+        Parameters 
+        ----------
+        data : array_like
+            The input 2D image or 3D cube to be rotated.
+        roll_angle : float
+            The angle in degrees by which to rotate the image or cube.
+
+        Returns
+        -------
+        rotated : array_like
+            The rotated image or cube, with the same shape as the input `data`.     
+
+        """
+
+        if roll_angle == 0:
+            return data
+
+        planes = data[np.newaxis] if data.ndim == 2 else data
+        ny, nx = planes.shape[-2:]
+        #pad zeros for the scipy rotate function - the padding assumes that the disk model data is a square array
+        pad = int(np.ceil((np.hypot(ny, nx) - min(ny, nx)) / 2))
+
+        rotated = np.empty_like(planes)
+        for k in range(planes.shape[0]):
+            padded = np.pad(planes[k], pad, mode='constant', constant_values=0.0)
+            # any kind of interpolation here produces negative values: order =3 has preserved the total flux and peak value
+            rot = rotate(padded, angle=roll_angle, reshape=False, order=3, mode='constant', cval=0.0)
+            # resize the disk data to its original size
+            rotated[k] = rot[pad:pad + ny, pad:pad + nx]
+
+        # rescale with the total-intensity flux ratio before/after the roll
+        sum_before_roll = np.nansum(planes[0])
+        sum_after_roll = np.nansum(rotated[0])
+        if sum_after_roll != 0:
+            rotated *= sum_before_roll / sum_after_roll
+
+        return rotated[0] if data.ndim == 2 else rotated
+
+    def _stokes_cube_to_polarized_intensities(self, stokes_cube):
+        
+        """
+        Rotate the polarization angle of an on-sky Stokes cube (4, ny, nx) into the instrument frame with the roll-angle Mueller matrix (the spatial roll is done beforehand in
+        _rotate_2d_scene), then apply the field-averaged instrument Mueller matrix and the Wollaston prism. Returns an array of shape (2, ny, nx).
+        
+        Parameters
+        ----------
+        stokes_cube : np.ndarray, shape (4, ny, nx)
+            The input Stokes cube in the sky RA/Dec frame.      
+
+        Returns
+        -------
+        np.ndarray, shape (2, ny, nx)
+            [I0, I90] for prism='POL0' or [I45, I135] for prism='POL45'.
+        """
+        # 1. rotate the Stokes vector from the sky RA/Dec frame into the instrument X/Y frame (Q/U mixing)
+        roll_angle_mueller = pol.get_rotation_mueller_matrix(self.roll_angle)
+        stokes_ins = np.einsum('ij,jyx->iyx', roll_angle_mueller, stokes_cube)
+
+        # 2. field-averaged instrument Mueller matrix over the sampled band, assumes same Mueller matrix over the field of view.
+        ins_list = [pol.get_instrument_mueller_matrix([w]) for w in self.lam_um]
+        ins_mueller_norm = np.mean([m / m[0, 0] for m in ins_list], axis=0)
+
+        # 3. Wollaston analyzers for the selected prism
+        if self.prism == 'POL0':
+            wollaston_mueller_o = pol.get_wollaston_mueller_matrix(0)
+            wollaston_mueller_e = pol.get_wollaston_mueller_matrix(90)
+        elif self.prism == 'POL45':
+            wollaston_mueller_o = pol.get_wollaston_mueller_matrix(45)
+            wollaston_mueller_e = pol.get_wollaston_mueller_matrix(135)
+        else:
+            raise ValueError(f"Polarimetry mode requires prism 'POL0' or 'POL45', got {self.prism}")
+
+        # 4. total instrument response: wollaston * field-averaged IP Mueller matrix
+        total_ins_mueller_o = wollaston_mueller_o @ ins_mueller_norm
+        total_ins_mueller_e = wollaston_mueller_e @ ins_mueller_norm
+
+        # 5. observed intensity of each beam is Stokes I of the output -> only the first row is needed
+        intensity_o = np.einsum('j,jyx->yx', total_ins_mueller_o[0], stokes_ins)
+        intensity_e = np.einsum('j,jyx->yx', total_ins_mueller_e[0], stokes_ins)
+
+        return np.array([intensity_o, intensity_e])
 
     def simulate_2d_scene(self, input_scene, prf_cube_path, sim_scene=None, interpolate_prfs=False):
         """
@@ -1422,7 +1511,7 @@ class CorgiOptics():
         optics: (corgisim.instrument.CorgiOptics): The optics object defining the
                 instrument configuration, including the telescope and coronagraph.
         input_scene : Scene 
-            Scene object containing 2D image data to be convolved.
+            2D image (n, n) for imaging, or Stokes cube (4, n, n) for polarimetry.
         prf_cube_path: str
             Path to the PRF cube to be used for convolution.
         sim_scene: SimulatedImage, optional
@@ -1432,13 +1521,15 @@ class CorgiOptics():
 
         Returns
         -------
-        sim_scene : SimulatedImage
+        sim_scene : SimulatedImage 
+            (ny, nx) for imaging, (2, ny, nx) for polarimetry
             Output scene with `twoD_image` containing the convolved count-rate result.
 
         Raises
         ------
         ValueError
             If `prf_cube_path` is None.
+            If the input shape is not supported or not square, or the input shape does not match prism
 
         Notes
         -----
@@ -1457,49 +1548,67 @@ class CorgiOptics():
         if sim_scene is None:
             # No output format was specified - create a new SimulatedImage object
             sim_scene = SimulatedImage(input_scene)
+
+        # pol mode is chosen by prism keyword in optics_keywords, which is set in the constructor of CorgiOptics
+        is_pol = self.prism in ['POL0', 'POL45']
         
         # input disk model
         disk_model_data = fits.getdata(input_scene.twoD_scene_info['disk_model_path'])
+        disk_model_data = np.nan_to_num(np.asarray(disk_model_data, dtype=float), nan=0.0, posinf=0.0, neginf=0.0)
 
-        # raise a warning if the disk data dimension is not square 
-        if disk_model_data.ndim != 2 or disk_model_data.shape[0] != disk_model_data.shape[1]:
+        if disk_model_data.ndim == 3 and disk_model_data.shape[0] == 1:
+            disk_model_data = disk_model_data[0]
+        if disk_model_data.ndim == 2:
+            is_stokes_cube = False
+        elif disk_model_data.ndim == 3 and disk_model_data.shape[0] == 4:
+            is_stokes_cube = True
+        else:
+            raise ValueError(f"Disk model must have shape (n, n), (1, n, n) or a Stokes cube (4, n, n), got shape {disk_model_data.shape}")
+
+        # raise an error if the disk data dimension is not square 
+        ny, nx = disk_model_data.shape[-2:]
+        if ny != nx:
             raise ValueError(f"Disk model must be a square 2D array, got shape {disk_model_data.shape}")
 
-        disk_model_data = np.nan_to_num(disk_model_data, nan=0.0, posinf=0.0, neginf=0.0)
-        roll_angle = getattr(self, 'roll_angle', 0.0)
-        
+        # raise an error if the prism is set but the input is not a Stokes cube, or vice versa
+        if is_pol and not is_stokes_cube:
+            raise ValueError(f"prism={self.prism} requires a Stokes cube (4, n, n) [I, Q, U, V], "
+                             f"got shape {disk_model_data.shape}")
+        if not is_pol and is_stokes_cube:
+            raise ValueError(f"Input is a Stokes cube {disk_model_data.shape} but prism={self.prism!r}; "
+                             "set optics_keywords['prism'] to 'POL0' or 'POL45', or provide a 2D image.")
 
-        if roll_angle != 0:
-            #estimate sum of disk flux before roll
-            disk_sum_before_roll = np.nansum(disk_model_data)
-            #pad zeros for the scipy rotate function - the padding assumes that the disk model data is a square array
-            ny, nx = disk_model_data.shape
-            pad = int(np.ceil((np.hypot(ny, nx) - min(ny, nx)) / 2))
-            padded_disk = np.pad(disk_model_data, pad, mode='constant', constant_values=0.0)
-            # any kind of interpolation here produces negative values: order =3 has preserved the total flux and peak value
-            rotated_disk = rotate(padded_disk, angle=roll_angle, reshape=False, order=3, mode='constant', cval=0.0)
-            # resize the disk data to its original size
-            disk_model_data = rotated_disk[pad:pad + ny, pad:pad + nx]
-            #estimate sum of disk flux after roll
-            disk_sum_after_roll = np.nansum(disk_model_data) 
-            disk_model_data *= disk_sum_before_roll / disk_sum_after_roll 
-        total_flux = np.nansum(disk_model_data)
+
+        # roll the scene if roll_angle is not zero, and preserve the total flux of the first plane
+        roll_angle = getattr(self, 'roll_angle', 0.0)
+        disk_model_data = self._rotate_2d_scene(disk_model_data, roll_angle)
+        total_flux = np.nansum(disk_model_data[0] if is_pol else disk_model_data)
         if not np.isfinite(total_flux) or total_flux <= 0:
             raise ValueError(f"Disk model has non-positive total flux ({total_flux}); ""cannot normalise.")
-        
-        # Convert the input pixel values to detector count rate before convolution.
-        disk_model_countrate = disk_countrate.disk_to_countrate(
-            disk_image=disk_model_data,
-            surface_brightness_unit=input_scene.twoD_scene_info[
-                "surface_brightness_unit"
-            ],
-            bandpass=self.bp,
-            area_cm2=self.area,
-            pixel_scale_arcsec=constants.PIXEL_SCALE_ARCSEC,
-            wavelength_micron=self.lam0_um,
-            return_quantity=False,
-            input_scene=input_scene,)
 
+        if is_pol:
+            # (2, ny, nx): [I0, I90] for POL0 or [I45, I135] for POL45, in the input surface-brightness unit
+            images_to_convolve = self._stokes_cube_to_polarized_intensities(disk_model_data)
+        else:
+            images_to_convolve = disk_model_data[np.newaxis]
+
+
+        # Convert the input pixel values to detector count rate before convolution.
+        disk_model_countrate = [
+            disk_countrate.disk_to_countrate(
+                disk_image=image,
+                surface_brightness_unit=input_scene.twoD_scene_info[
+                    "surface_brightness_unit"
+                ],
+                bandpass=self.bp,
+                area_cm2=self.area,
+                pixel_scale_arcsec=constants.PIXEL_SCALE_ARCSEC,
+                wavelength_micron=self.lam0_um,
+                return_quantity=False,
+                input_scene=input_scene,)
+            for image in images_to_convolve
+        ]
+    
         prf_sim_info = prf_simulation._get_prf_sim_info(prf_cube_path) # Get the simulation information 
 
         # Check if PRF cube needs centering
@@ -1545,15 +1654,20 @@ class CorgiOptics():
             prf_cube = centre_prf_cube(prf_cube, method='source_position', positions=positions, res_mas=self.res_mas, pix_scale_mas=constants.PIXEL_SCALE_ARCSEC * 1e3)
 
         # 3. Perform convolution
-        conv2d = conv._convolve_with_prfs(
-            obj=disk_model_countrate, 
-            prfs_array=prf_cube, 
-            radii_lamD=radii_lamD , 
-            azimuths_deg=azimuths_deg, 
-            pix_scale_mas=constants.PIXEL_SCALE_ARCSEC * 1e3, 
-            res_mas=self.res_mas, 
-            interpolate_prfs=interpolate_prfs
-            )
+        convolved = [
+            conv._convolve_with_prfs(
+                obj=image_countrate,
+                prfs_array=prf_cube,
+                radii_lamD=radii_lamD ,
+                azimuths_deg=azimuths_deg,
+                pix_scale_mas=constants.PIXEL_SCALE_ARCSEC * 1e3,
+                res_mas=self.res_mas,
+                interpolate_prfs=interpolate_prfs
+                )
+            for image_countrate in disk_model_countrate
+        ]
+        # (2, ny, nx) in polarimetry mode, (ny, nx) otherwise
+        conv2d = np.array(convolved) if is_pol else convolved[0]
 
         # 4. Flux calibration (outdated, but still available in convolution.py)
         # The legacy post-convolution flux_calibration_2D_scene function remains
@@ -1565,6 +1679,15 @@ class CorgiOptics():
             warnings.warn(f"This mode '{self.cgi_mode}' has not implmented yet!") # still allow the usage but warn the user about this
 
         sim_info = conv._set_2D_image_sim_info(self, input_scene)
+
+        # polarization basis is needed by CorgiDetector.generate_detector_image to place the beams
+        if self.prism == 'POL0':
+            sim_info['polarization_basis'] = '0/90 degrees'
+        elif self.prism == 'POL45':
+            sim_info['polarization_basis'] = '45/135 degrees'
+        else:
+            sim_info['polarization_basis'] = 'None'
+        sim_info['roll_angle'] = self.roll_angle
 
         # Create the HDU object with the generated header information
         sim_scene.twoD_image = outputs.create_hdu(conv2d, sim_info=sim_info)
