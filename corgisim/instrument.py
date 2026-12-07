@@ -437,7 +437,7 @@ class CorgiOptics():
                     # counts in unit of photos/s
                     # wollaston transmission is around 0.96%, divide by two to split between polarization
                     # fix: The wollaston Mueller matrix already accounts for the throughput loss, adding it again here would be double-counting
-                    counts = obs.countrate(area=self.area, waverange=[lam_um_l, lam_um_u])
+                    counts = self.bin_countrate(obs, lam_um_l, lam_um_u)
     
                     images_1[i,:,:] = images_1[i,:,:] * counts
                     images_2[i,:,:] = images_2[i,:,:] * counts
@@ -464,7 +464,7 @@ class CorgiOptics():
                     lam_um_u = (self.lam_um[i]+ 0.5*dlam_um) * 1e4 ## unit of anstrom
                     # ares in unit of cm^2
                     # counts in unit of photos/s
-                    counts = self.polarizer_transmission * obs.countrate(area=self.area, waverange=[lam_um_l, lam_um_u])
+                    counts = self.polarizer_transmission * self.bin_countrate(obs, lam_um_l, lam_um_u)
     
                     images[i,:,:] = images[i,:,:] * counts
                 
@@ -919,7 +919,7 @@ class CorgiOptics():
                 lam_um_u = (self.lam_um[i]+ 0.5*dlam_um) * 1e4 ## unit of anstrom
                 # ares in unit of cm^2
                 # counts in unit of photos/s
-                counts[i] = self.polarizer_transmission * obs.countrate(area=self.area, waverange=[lam_um_l, lam_um_u]).value
+                counts[i] = self.polarizer_transmission * self.bin_countrate(obs, lam_um_l, lam_um_u).value
 
             images *= counts[:, np.newaxis, np.newaxis]
             image = np.sum(images, axis=0)
@@ -1019,6 +1019,26 @@ class CorgiOptics():
         bp = SpectralElement(Empirical1D, points=wave, lookup_table=throughput)
 
         return bp
+
+    def bin_countrate(self, obs, lam_l, lam_u):
+        """
+        Count rate of an observation between two wavelengths.
+
+        Integrates the unbinned observation from lam_l to lam_u. Used instead of
+        obs.countrate(waverange=...), which sums every binset bin (~5 A) overlapping
+        the range in full and so over-counts narrow wavelength bins.
+
+        Args:
+            - obs (synphot.Observation): observed spectrum.
+            - lam_l (float): lower wavelength (Angstrom).
+            - lam_u (float): upper wavelength (Angstrom).
+
+        Returns:
+            - counts (astropy.units.Quantity): count rate (photons/s).
+        """
+        wave = obs.waveset.to_value(u.AA)
+        wave = np.concatenate(([lam_l], wave[(wave > lam_l) & (wave < lam_u)], [lam_u]))
+        return obs.integrate(wavelengths=wave) * self.area * u.cm**2
 
     def inject_point_sources(self, input_scene, sim_scene=None, on_the_fly=False):
         '''
@@ -1204,7 +1224,7 @@ class CorgiOptics():
                     lam_um_u = (self.lam_um[i]+ 0.5*dlam_um) * 1e4 ## unit of anstrom
                     # ares in unit of cm^2
                     # counts in unit of photos/s
-                    counts = self.polarizer_transmission * obs_point_source[j].countrate(area=self.area, waverange=[lam_um_l, lam_um_u])
+                    counts = self.polarizer_transmission * self.bin_countrate(obs_point_source[j], lam_um_l, lam_um_u)
 
                     images[i,:,:] = images[i,:,:] * counts
 
