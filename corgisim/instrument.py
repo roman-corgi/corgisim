@@ -10,6 +10,8 @@ import corgisim
 from synphot.models import BlackBodyNorm1D, Box1D, Empirical1D
 from synphot import units, SourceSpectrum, SpectralElement, Observation
 from synphot.units import validate_wave_unit, convert_flux, VEGAMAG
+from synphot.utils import overlap_status
+from synphot import exceptions as synphot_exceptions
 import matplotlib.pyplot as plt
 from emccd_detect.emccd_detect import EMCCDDetectBase, EMCCDDetect
 from corgidrp import mocks
@@ -1035,10 +1037,23 @@ class CorgiOptics():
 
         Returns:
             - counts (astropy.units.Quantity): count rate (photons/s).
+
+        Raises:
+            - DisjointError, PartialOverlap: the range is not fully within the observation, as in obs.countrate().
+            - ValueError: the integrated count rate is NaN or infinite.
         """
         wave = obs.waveset.to_value(u.AA)
+        overlap = overlap_status(np.array([lam_l, lam_u]), wave)
+        if overlap == 'none':
+            raise synphot_exceptions.DisjointError('Observation and wavelength range are disjoint.')
+        elif overlap == 'partial':
+            raise synphot_exceptions.PartialOverlap('Observation and wavelength range only partially overlap.')
+
         wave = np.concatenate(([lam_l], wave[(wave > lam_l) & (wave < lam_u)], [lam_u]))
-        return obs.integrate(wavelengths=wave) * self.area * u.cm**2
+        counts = obs.integrate(wavelengths=wave) * self.area * u.cm**2
+        if not np.isfinite(counts.value):
+            raise ValueError("Integrated count rate is NaN or infinite.")
+        return counts
 
     def inject_point_sources(self, input_scene, sim_scene=None, on_the_fly=False):
         '''
