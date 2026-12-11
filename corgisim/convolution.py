@@ -530,7 +530,7 @@ def flux_calibration_2D_scene(optics, input_scene, conv2d):
         dlam_um = optics.lam_um[1] - optics.lam_um[0]
         lam_um_l = (optics.lam_um[i] - 0.5*dlam_um) * 1e4    # unit of anstrom
         lam_um_u = (optics.lam_um[i] + 0.5*dlam_um) * 1e4    # unit of anstrom
-        counts[i] = (optics.polarizer_transmission * obs.countrate(area=optics.area, waverange=[lam_um_l, lam_um_u])).value
+        counts[i] = (optics.polarizer_transmission * optics.bin_countrate(obs, lam_um_l, lam_um_u)).value
 
     psf_area = np.pi*(optics.res_mas/(constants.PIXEL_SCALE_ARCSEC*1e3)/2)**2   #  area of the PSF FWHM in the unit of pixel
     disk_region = (conv2d > 0.5*np.max(conv2d)).sum()  # number of pixs in the disk region (>=50% maximum disk flux) 

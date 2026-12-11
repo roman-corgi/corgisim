@@ -9,6 +9,8 @@ import pytest
 import cgisim
 from synphot import units, SourceSpectrum, SpectralElement, Observation
 import re
+import astropy.units as u
+from scipy.integrate import trapezoid
 
 
 #@pytest.mark.parametrize("interp_method", ['linear', 'cubic'])
@@ -65,6 +67,34 @@ def test_nd_filter_FPM_conflicts():
   
   
     
+@pytest.mark.parametrize("bandpass", ['1A', '1F'])
+def test_countrate_conserved_with_wavelength_sampling(bandpass):
+    """Summed wavelength-bin count rates are independent of the number of bins (see github issue #334).
+
+    The covered wavelength range is held fixed, so only the bin integration is tested,
+    not the change in filter-wing coverage when CorgiOptics uses more samples.
+    """
+    star = scene.Scene({'Vmag': 5.0, 'spectral_type': 'K4III', 'magtype': 'vegamag'})
+    optics = instrument.CorgiOptics('excam', bandpass, optics_keywords={'cor_type': 'hlc', 'polaxis': 10, 'output_dim': 51},
+                                    if_quiet=True)
+    obs = Observation(star.stellar_spectrum, optics.bp)
+
+    # Range spanned by the default wavelength bins, in Angstrom
+    dlam = (optics.lam_um[1] - optics.lam_um[0]) * 1E4
+    lam_lo = optics.lam_um[0] * 1E4 - dlam / 2
+    lam_hi = optics.lam_um[-1] * 1E4 + dlam / 2
+
+    # Reference count rate from a fine 0.1 Angstrom integration over the same range
+    wave = np.append(np.arange(lam_lo, lam_hi, 0.1), lam_hi)
+    ref_countrate = trapezoid(obs(wave).to_value(u.ph / u.s / u.cm**2 / u.AA), wave) * optics.area
+
+    for nbins in [optics.nlam, 3 * optics.nlam, 10 * optics.nlam]:
+        edges = np.linspace(lam_lo, lam_hi, nbins + 1)
+        total = sum(optics.bin_countrate(obs, edges[i], edges[i + 1]).value for i in range(nbins))
+        assert total == pytest.approx(ref_countrate, rel=1E-4), \
+            f"Count rate summed over {nbins} bins differs from the {bandpass} band integral"
+
 if __name__ == '__main__':
     test_bandpass()
     test_nd_filter_FPM_conflicts()
+    test_countrate_conserved_with_wavelength_sampling('1A')
