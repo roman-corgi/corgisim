@@ -123,7 +123,7 @@ optics = instrument.CorgiOptics('excam', '1c_leak', optics_keywords={'cor_type':
 |---|---|---|---|
 | `1c_leak` | 1C | 1.05-1.15, 11 | hlc, hlc_band1 |
 | `2c_leak` | 2C | 1.10-1.20, 11 | hlc_band2, spc-spec_band2 |
-| `3a_leak` | 3A | 1.10-1.20, 11 | hlc_band2, hlc_band3, spc-spec(_band2, _band3) |
+| `3a_leak` | 3A | 1.10-1.20, 11 | hlc_band3, spc-spec(_band3) |
 | `3d_leak` | 3D | 1.14-1.20, 7 | hlc_band3, spc-spec(_band3) |
 | `3e_leak` | 3E | 1.11-1.20, 10 | hlc_band3, spc-spec(_band3) |
 | `4a_leak` | 4A | 1.11-1.20, 10 | hlc_band4 |

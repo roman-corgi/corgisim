@@ -89,6 +89,31 @@ def test_leak_mode_and_bandpass(name):
         throughput.read_mode('excam', 'hlc', name)
 
 
+# each leak bandpass is allowed only in its own band's modes (spc-wide / spc-mswc accept every bandpass)
+LEAK_MODES = {
+    '1c_leak': {'hlc', 'hlc_band1'},
+    '2c_leak': {'hlc_band2', 'spc-spec_band2', 'spc-spec_band2_rotated'},
+    '3a_leak': {'hlc_band3', 'spc-spec', 'spc-spec_rotated', 'spc-spec_band3', 'spc-spec_band3_rotated'},
+    '3d_leak': {'hlc_band3', 'spc-spec', 'spc-spec_rotated', 'spc-spec_band3', 'spc-spec_band3_rotated'},
+    '3e_leak': {'hlc_band3', 'spc-spec', 'spc-spec_rotated', 'spc-spec_band3', 'spc-spec_band3_rotated'},
+    '4a_leak': {'hlc_band4'},
+}
+MODE_FILES = ['hlc', 'hlc_band1', 'hlc_band2', 'hlc_band3', 'hlc_band4', 'spc-spec', 'spc-spec_rotated',
+              'spc-spec_band2', 'spc-spec_band2_rotated', 'spc-spec_band3', 'spc-spec_band3_rotated']
+
+
+@pytest.mark.parametrize('name', LEAK_BANDS)
+def test_leak_bandpass_mode_lists(name):
+    allowed = set()
+    for cor_type in MODE_FILES:
+        try:
+            throughput.read_mode('excam', cor_type, name)
+            allowed.add(cor_type)
+        except ValueError:
+            pass
+    assert allowed == LEAK_MODES[name]
+
+
 @pytest.mark.parametrize('name,cfam', [('1c_leak', '1C'), ('1C_LEAK', '1C'), ('2c_leak', '2C'), ('3a_leak', '3A'),
                                        ('3d_leak', '3D'), ('3e_leak', '3E'), ('4a_leak', '4A')])
 def test_cfam_header(name, cfam):

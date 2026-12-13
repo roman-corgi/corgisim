@@ -14,7 +14,6 @@ bandpasses
 2c
 2c_leak
 3a
-3a_leak
 3b
 lowfs
 none
