@@ -107,6 +107,62 @@ and LOWFS. Spectroscopy's EXCAM baseline detector sampling also uses the
 bundled data. The `excam_efield` mode uses EXCAM throughput; image generation
 for LOWFS and `excam_efield` remains unimplemented.
 
+### Red-leak bandpasses (`*_leak`)
+Some color filters transmit starlight in the near IR, outside their band. The
+1C filter's leak (1.06-1.15 um) is seen in flight as a core and Airy rings in
+1C frames that 1B frames don't have. A `*_leak` bandpass simulates only that
+out-of-band light. Simulate the in-band image with the parent bandpass (`1c`)
+and add the two images:
+
+```python
+optics = instrument.CorgiOptics('excam', '1c_leak', optics_keywords={'cor_type': 'hlc', 'polaxis': 0,
+                                'output_dim': 51, 'leak_scale': 4.5, ...})
+```
+
+| bandpass | parent | wavelengths (um) | modes |
+|---|---|---|---|
+| `1c_leak` | 1C | 1.05-1.15, 11 | hlc, hlc_band1 |
+| `2c_leak` | 2C | 1.10-1.20, 11 | hlc_band2, spc-spec_band2 |
+| `3a_leak` | 3A | 1.10-1.20, 11 | hlc_band2, hlc_band3, spc-spec(_band2, _band3) |
+| `3d_leak` | 3D | 1.14-1.20, 7 | hlc_band3, spc-spec(_band3) |
+| `3e_leak` | 3E | 1.11-1.20, 10 | hlc_band3, spc-spec(_band3) |
+| `4a_leak` | 4A | 1.11-1.20, 10 | hlc_band4 |
+
+The `spc-wide` and `spc-mswc` modes accept every bandpass.
+
+- **Filters.** `filters/<f>_leak.dat` holds the parent's in-band curve, unchanged.
+  Outside it holds the vendor's blocking scan (Materion data packs: median over
+  wafer positions, 0 deg incidence; the flight AOI is 7.5 deg).
+  - The 1C scan ends at 1100 nm. Its 1100 nm value (1.2%) is held to 1150 nm,
+    with zero beyond.
+  - The other scans end at 1200 nm.
+  - Each file's header gives its source.
+- **QE.** The `*_leak` bandpasses use `excam_emccd_redleak.dat`. Every other
+  bandpass keeps `excam_emccd.dat`.
+  - From 850 to 1050 nm it uses theoretical points.
+  - Beyond 1050 nm the last log slope is continued.
+  - The EXCAM QE beyond ~1 um has not been measured.
+- **`leak_scale`** (optics keyword, default 1) multiplies the leak throughput
+  and is written to the `LEAKSCL` header keyword. It absorbs the unknown
+  product of filter OD and QE beyond 1 um.
+  - Fitted to the azimuthal profiles of flight 1C - 1B dark-hole frames (HLC
+    band-1 HOWFSC iterations), with this repo's tutorial DMs
+    (`hlc_nfov_band1_ni_3e-8`), `1c_leak` needs `leak_scale` = 4.5 (range
+    4.2-5.6).
+  - Use corgisim's own DM solution, not flight DM voltages: those correct the
+    flight aberrations, not corgisim's.
+- **Optics beyond the prescription's tables.** roman_preflight_proper v3.0's
+  tables end before the leak, so `corgisim.redleak` runs the `*_leak`
+  wavelengths with extended tables. The installed package is not modified.
+  - **HLC FPM:** `make_hlc_fpm`'s PMGI / Ni / fused-silica n, k tables (end at
+    0.91-1.04 um) are extended to 1.3 um, using PMGI Cauchy, Ni Palik and
+    fused-silica Malitson.
+  - **Glass:** the SILICA, S-BSL7R and PBM2R index tables (end at 0.95 um) are
+    extended to 1.25 um from the Zemax catalogs, in `data/glass_extended/`.
+  - Within the v3.0 tables both give the same results as v3.0.
+- **Polarization.** The polarization maps end at 0.95 um, so `polaxis` is
+  forced to 0 (with a warning). The polarimetry prisms are not available.
+
 ### Stale branches
 A branch is marked as stale after 90 days. At that point, a comment is made on the last commit and the author is notified. If nothing is done, the branch is removed after 7 more days.
 

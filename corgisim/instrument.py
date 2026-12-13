@@ -3,7 +3,7 @@ import warnings
 import numpy as np
 from astropy.io import fits
 import roman_preflight_proper
-from corgisim import scene, throughput
+from corgisim import scene, throughput, redleak
 from corgisim.sat_spots import add_cos_pattern_dm
 import corgisim
 from synphot.models import BlackBodyNorm1D, Box1D, Empirical1D
@@ -142,6 +142,26 @@ class CorgiOptics():
 
         # get mode and bandpass parameters:
         mode_data, bandpass_data = throughput.read_mode(cgi_mode, self.cor_type, self.bandpass)
+
+        # red-leak bandpass ('1c_leak'): light through the filter at its out-of-band near-IR wavelengths
+        # (corgisim.redleak). leak_scale multiplies its throughput; it stands for the unknown filter OD x EXCAM QE
+        # factor beyond 1 um (default 1: vendor blocking scan x theoretical QE).
+        self.red_leak = throughput.is_leak_bandpass(self.bandpass)
+        leak_scale = optics_keywords_internal.pop('leak_scale', 1.0)
+        if self.red_leak:
+            if optics_keywords_internal.get('prism', 'None') in ('POL0', 'POL45'):
+                raise ValueError('Polarimetry is not available for red-leak bandpasses (no polarization maps beyond 0.95 um)')
+            if optics_keywords_internal['polaxis'] != 0:
+                warnings.warn(f"polaxis = {optics_keywords_internal['polaxis']} is not available for red-leak bandpasses "
+                              "(the polarization maps end at 0.95 um); using polaxis = 0", UserWarning)
+                optics_keywords_internal['polaxis'] = 0
+            if not np.isfinite(leak_scale) or leak_scale < 0:
+                raise ValueError(f'leak_scale must be a nonnegative number, not {leak_scale}')
+            optics_keywords_internal[redleak.PASSVALUE_KEY] = True
+            optics_keywords_internal['leak_scale'] = float(leak_scale)
+        elif leak_scale != 1.0:
+            raise ValueError('leak_scale applies only to red-leak bandpasses (e.g. 1c_leak)')
+        self.leak_scale = float(leak_scale)
 
         # Set directory containing the slit and prism reference data
         ref_data_dir = os.path.join(corgisim.lib_dir, 'data')
@@ -367,7 +387,7 @@ class CorgiOptics():
         self.optics_keywords['final_sampling_m']=sampling_um_tem *1e-6
         
         
-        (fields, sampling) = proper.prop_run_multi('roman_preflight',  self.lam_um, 1024,PASSVALUE=self.optics_keywords,QUIET=self.quiet)
+        (fields, sampling) = redleak.prop_run_multi('roman_preflight',  self.lam_um, 1024,PASSVALUE=self.optics_keywords,QUIET=self.quiet)
         # Stop here to return the fields as they are output from proper.
         if resizing != True:
             return fields
@@ -778,7 +798,7 @@ class CorgiOptics():
                 # propagate each Jones pupil
                 for polaxis in polaxis_params:
                     optics_keywords_pol['polaxis'] = polaxis
-                    (field, sampling) = proper.prop_run_multi('roman_preflight', self.lam_um, 1024,PASSVALUE=optics_keywords_pol,QUIET=self.quiet)
+                    (field, sampling) = redleak.prop_run_multi('roman_preflight', self.lam_um, 1024,PASSVALUE=optics_keywords_pol,QUIET=self.quiet)
                     fields.append(field)
                 # If not incorporating jitter or finite stellar diameter:
                 if ((hasattr(self,'stellar_diam_and_jitter_keywords') == False) or
@@ -797,7 +817,7 @@ class CorgiOptics():
                 images_pol = []
                 for polaxis in polaxis_params:
                     optics_keywords_m10['polaxis'] = polaxis
-                    (field, sampling) = proper.prop_run_multi('roman_preflight',  self.lam_um, 1024,PASSVALUE=optics_keywords_m10,QUIET=self.quiet)
+                    (field, sampling) = redleak.prop_run_multi('roman_preflight',  self.lam_um, 1024,PASSVALUE=optics_keywords_m10,QUIET=self.quiet)
                     fields.append(field)
                     images_pol.append(np.abs(field) ** 2)
                 if ((hasattr(self,'stellar_diam_and_jitter_keywords') == False) or
@@ -809,7 +829,7 @@ class CorgiOptics():
                 image = self.construct_image_array(grid_dim_out_tem,images_tem,obs)
             else: 
                 # use built in polaxis settings to obtain specific/averaged aberration 
-                (fields, sampling) = proper.prop_run_multi('roman_preflight',  self.lam_um, 1024,PASSVALUE=self.optics_keywords,QUIET=self.quiet)
+                (fields, sampling) = redleak.prop_run_multi('roman_preflight',  self.lam_um, 1024,PASSVALUE=self.optics_keywords,QUIET=self.quiet)
                 # If not incorporating jitter or finite stellar diameter:
                 if ((hasattr(self,'stellar_diam_and_jitter_keywords') == False) or
                    ((self.stellar_diam_and_jitter_keywords['use_finite_stellar_diam'] == 0) and (self.stellar_diam_and_jitter_keywords['add_jitter'] == 0))):
@@ -861,7 +881,7 @@ class CorgiOptics():
                 optics_keywords_m10 = self.optics_keywords.copy()
                 images_tem = self.generate_full_aberration_psf(optics_keywords_m10)
             else: 
-                (fields, sampling) = proper.prop_run_multi('roman_preflight', self.lam_um, 1024, PASSVALUE=self.optics_keywords, QUIET=self.quiet)
+                (fields, sampling) = redleak.prop_run_multi('roman_preflight', self.lam_um, 1024, PASSVALUE=self.optics_keywords, QUIET=self.quiet)
                 # If not incorporating jitter or finite stellar diameter:
                 if ((hasattr(self,'stellar_diam_and_jitter_keywords') == False) or
                    ((self.stellar_diam_and_jitter_keywords['use_finite_stellar_diam'] == 0) and (self.stellar_diam_and_jitter_keywords['add_jitter'] == 0))):
@@ -955,7 +975,7 @@ class CorgiOptics():
                     'DEC':input_scene.DEC}
 
         # Define specific keys from self.optics_keywords to include in the header            
-        keys_to_include_in_header = ['use_errors','polaxis','final_sampling_m', 'use_dm1','use_dm2','use_fpm',
+        keys_to_include_in_header = ['use_errors','polaxis','leak_scale','final_sampling_m', 'use_dm1','use_dm2','use_fpm',
                             'slit_x_offset_mas','slit_y_offset_mas','use_pupil_lens', 'use_lyot_stop', 'use_field_stop',
                             'fsm_x_offset_mas','fsm_y_offset_mas','slit','prism',
                             'dispersed_image_centx','dispersed_image_centy',
@@ -1008,6 +1028,8 @@ class CorgiOptics():
             f = interpolate.interp1d(wave, transmission, kind='linear')
             wave = np.linspace(wave[0], wave[-1], 100*len(wave))
             transmission = f(wave)
+        if getattr(self, 'red_leak', False):
+            transmission = transmission * self.leak_scale
         bp = SpectralElement(Empirical1D, points=wave, lookup_table=transmission)
 
         return bp
@@ -1114,7 +1136,7 @@ class CorgiOptics():
                     # propagate each Jones pupil
                     for polaxis in polaxis_params:
                         optics_keywords_comp_pol['polaxis'] = polaxis
-                        (field, sampling) = proper.prop_run_multi('roman_preflight', self.lam_um, 1024,PASSVALUE=optics_keywords_comp_pol,QUIET=self.quiet)
+                        (field, sampling) = redleak.prop_run_multi('roman_preflight', self.lam_um, 1024,PASSVALUE=optics_keywords_comp_pol,QUIET=self.quiet)
                         fields.append(field)
                     images_tem = self.obtain_polarized_intensities_from_fields(fields, stokes_vector)
 
@@ -1122,7 +1144,7 @@ class CorgiOptics():
                     optics_keywords_comp_m10 = self.optics_keywords_comp.copy()
                     images_tem = self.generate_full_aberration_psf(optics_keywords_comp_m10,is_offaxis_source=True)
                 else: 
-                    (fields, sampling) = proper.prop_run_multi('roman_preflight',  self.lam_um, 1024,PASSVALUE= self.optics_keywords_comp ,QUIET=True)
+                    (fields, sampling) = redleak.prop_run_multi('roman_preflight',  self.lam_um, 1024,PASSVALUE= self.optics_keywords_comp ,QUIET=True)
                     images_tem = np.abs(fields)**2
 
                 # create the image array
@@ -1166,11 +1188,11 @@ class CorgiOptics():
                     images_pol = []
                     for polaxis in polaxis_params:
                         optics_keywords_comp_m10['polaxis'] = polaxis
-                        (fields, sampling) = proper.prop_run_multi('roman_preflight',  self.lam_um, 1024,PASSVALUE=optics_keywords_comp_m10,QUIET=True)
+                        (fields, sampling) = redleak.prop_run_multi('roman_preflight',  self.lam_um, 1024,PASSVALUE=optics_keywords_comp_m10,QUIET=True)
                         images_pol.append(np.abs(fields) ** 2)
                     images_tem = np.array(sum(images_pol)) / 4
                 else: 
-                    (fields, sampling) = proper.prop_run_multi('roman_preflight', self.lam_um, 1024, PASSVALUE=self.optics_keywords_comp ,QUIET=True)
+                    (fields, sampling) = redleak.prop_run_multi('roman_preflight', self.lam_um, 1024, PASSVALUE=self.optics_keywords_comp ,QUIET=True)
                     images_tem = np.abs(fields)**2
 
                 # If a prism was selected, apply the dispersion model and overwrite the image cube and wavelength array.
@@ -1249,7 +1271,7 @@ class CorgiOptics():
         sim_info['ref_flag'] = input_scene.ref_flag
 
         # Define specific keys from self.optics_keywords to include in the header
-        keys_to_include_in_header = [ 'use_errors','polaxis','final_sampling_m', 'use_dm1','use_dm2','use_fpm',
+        keys_to_include_in_header = [ 'use_errors','polaxis','leak_scale','final_sampling_m', 'use_dm1','use_dm2','use_fpm',
                             'use_lyot_stop','use_field_stop','fsm_x_offset_mas','fsm_y_offset_mas','slit','prism',
                             'slit_x_offset_mas','slit_y_offset_mas','use_pupil_lens', 'use_lyot_stop', 'use_field_stop']  # Specify keys to include
         subset = {key: self.optics_keywords[key] for key in keys_to_include_in_header if key in self.optics_keywords}
@@ -1345,7 +1367,7 @@ class CorgiOptics():
 
     def generate_full_aberration_psf(self, optics_keywords,is_offaxis_source=False):
         '''
-        Calls proper.prop_run_multi() with polaxis set to -2, 2, -1, and 1 in order to obtain fields with
+        Calls redleak.prop_run_multi() with polaxis set to -2, 2, -1, and 1 in order to obtain fields with
         polarization aberrations describing -45->Y, 45->Y, -45->X, and 45->X, incoherently average those
         four fields to obtain an intensity image containing the full polarization aberration information
 
@@ -1364,7 +1386,7 @@ class CorgiOptics():
         # compute the field for each polaxis value
         for polaxis in polaxis_params:
             optics_keywords['polaxis'] = polaxis
-            (field, sampling) = proper.prop_run_multi('roman_preflight',  self.lam_um, 1024,PASSVALUE=optics_keywords,QUIET=True)
+            (field, sampling) = redleak.prop_run_multi('roman_preflight',  self.lam_um, 1024,PASSVALUE=optics_keywords,QUIET=True)
             fields.append(field)
             images_pol.append(np.abs(field) ** 2)
         if ((hasattr(self,'stellar_diam_and_jitter_keywords') == False) or

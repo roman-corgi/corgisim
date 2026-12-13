@@ -9,9 +9,12 @@ owa (lam0/D)
 bandpasses
 3
 3a
+3a_leak
 3b
 3c
 3d
+3d_leak
 3e
+3e_leak
 3g
 lowfs

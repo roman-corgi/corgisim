@@ -9,6 +9,7 @@ from scipy.interpolate import LinearNDInterpolator, RectBivariateSpline
 import timeit
 import proper
 import roman_preflight_proper
+from corgisim import redleak
 
 """
 This script contains a set of functions for calculating jitter or jitter-like
@@ -782,7 +783,7 @@ def build_delta_e_field_library(stellar_diam_and_jitter_keywords,optics,input_sc
         optics_keywords_pol_xy = optics.optics_keywords.copy()
         for polaxis in polaxis_params:
             optics_keywords_pol_xy['polaxis'] = polaxis
-            (E0, sampling) = proper.prop_run_multi('roman_preflight',  optics.lam_um, 1024,PASSVALUE=optics_keywords_pol_xy,QUIET=optics.quiet)
+            (E0, sampling) = redleak.prop_run_multi('roman_preflight',  optics.lam_um, 1024,PASSVALUE=optics_keywords_pol_xy,QUIET=optics.quiet)
             E0_components.append(E0)
     elif optics.optics_keywords['polaxis'] == -10:
         # if polaxis is set to -10, obtain full aberration model by individually summing intensities obtained from polaxis=-2, -1, 1, 2
@@ -791,12 +792,12 @@ def build_delta_e_field_library(stellar_diam_and_jitter_keywords,optics,input_sc
         E0_components = [] # There will be four calculated fields
         for polaxis in polaxis_params:
             optics_keywords_m10['polaxis'] = polaxis
-            (E0, sampling) = proper.prop_run_multi('roman_preflight',  optics.lam_um, 1024,PASSVALUE=optics_keywords_m10,QUIET=optics.quiet)
+            (E0, sampling) = redleak.prop_run_multi('roman_preflight',  optics.lam_um, 1024,PASSVALUE=optics_keywords_m10,QUIET=optics.quiet)
             E0_components.append(E0)
     else: 
         # use built in polaxis settings to obtain specific/averaged aberration 
         E0_components = []
-        (E0, sampling) = proper.prop_run_multi('roman_preflight',  optics.lam_um, 1024,PASSVALUE=optics.optics_keywords,QUIET=optics.quiet)
+        (E0, sampling) = redleak.prop_run_multi('roman_preflight',  optics.lam_um, 1024,PASSVALUE=optics.optics_keywords,QUIET=optics.quiet)
         E0_components.append(E0)
         
     #print('Onaxis field calculated')
@@ -830,7 +831,7 @@ def build_delta_e_field_library(stellar_diam_and_jitter_keywords,optics,input_sc
             offset_E_components = []
             for polaxis in polaxis_params:
                 optics_keywords_pol_xy['polaxis'] = polaxis
-                (Eoff, sampling) = proper.prop_run_multi('roman_preflight',  optics.lam_um, 1024,PASSVALUE=optics_keywords_pol_xy,QUIET=optics.quiet)
+                (Eoff, sampling) = redleak.prop_run_multi('roman_preflight',  optics.lam_um, 1024,PASSVALUE=optics_keywords_pol_xy,QUIET=optics.quiet)
                 offset_E_components.append(Eoff)
              
             # Calculate the delta electric fields and save
@@ -861,7 +862,7 @@ def build_delta_e_field_library(stellar_diam_and_jitter_keywords,optics,input_sc
             offset_E_components = []
             for polaxis in polaxis_params:
                 optics_keywords_m10['polaxis'] = polaxis
-                (Eoff, sampling) = proper.prop_run_multi('roman_preflight',  optics.lam_um, 1024,PASSVALUE=optics_keywords_m10,QUIET=optics.quiet)
+                (Eoff, sampling) = redleak.prop_run_multi('roman_preflight',  optics.lam_um, 1024,PASSVALUE=optics_keywords_m10,QUIET=optics.quiet)
                 offset_E_components.append(Eoff)
                  
             # Calculate the delta electric fields and save
@@ -885,7 +886,7 @@ def build_delta_e_field_library(stellar_diam_and_jitter_keywords,optics,input_sc
             optics.optics_keywords['source_y_offset_mas'] = y_offsets_list[i_offset]
             
             # Calculate the offset electric field
-            (Eoff, sampling) = proper.prop_run_multi('roman_preflight',  optics.lam_um, 1024,PASSVALUE=optics.optics_keywords,QUIET=optics.quiet)
+            (Eoff, sampling) = redleak.prop_run_multi('roman_preflight',  optics.lam_um, 1024,PASSVALUE=optics.optics_keywords,QUIET=optics.quiet)
             
         # Calculate the delta electric fields and save
         delta_e_fields['delta_E'][i_offset,:,:,:] = Eoff - E0_components[0]

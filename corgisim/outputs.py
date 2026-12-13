@@ -137,6 +137,8 @@ def create_hdu_list(data, header_info, sim_info=None):
     hdul[1].header = exthdr
 
     if sim_info:
+        if 'leak_scale' in sim_info:
+            hdul[0].header['LEAKSCL'] = (float(sim_info['leak_scale']), 'red-leak throughput scale (corgisim leak_scale)')
         hdul[0].header['COMMENT'] = "Simulation-specific metadata below:"
         for key, value in sim_info.items():
             hdul[0].header.add_comment(f"{key} : {value}")
@@ -163,6 +165,8 @@ def create_hdu(data, sim_info=None):
     hdu = fits.PrimaryHDU(data)
 
     if sim_info:
+        if 'leak_scale' in sim_info:
+            hdu.header['LEAKSCL'] = (float(sim_info['leak_scale']), 'red-leak throughput scale (corgisim leak_scale)')
         hdu.header['COMMENT'] = "Simulated data with metadata below:"
         for key, value in sim_info.items():
             hdu.header.add_comment(f"{key} : {value}")
@@ -456,7 +460,10 @@ def write_headers_LSAM(cor_type, use_lyot_stop):
 
 
 def write_headers_CFAM(band_pass):
-   
+
+    ### a red-leak bandpass ('1c_leak') is the light through its parent filter (1C) outside the filter band
+    if band_pass.lower().endswith('_leak'):
+        band_pass = band_pass[:-len('_leak')].upper()
     ### determine the value for CFAM based on bandpass
     if band_pass == '1F':
         CFAM_H = 55829.2
@@ -572,6 +579,8 @@ def write_headers_CFAM(band_pass):
         CFAMNAME = '4C'
         CFAMSP_H = 49579.2
         CFAMSP_V = 33002.7
+    else:
+        raise ValueError(f'No CFAM header values for bandpass {band_pass}')
 
     return CFAM_H, CFAM_V, CFAMNAME, CFAMSP_H, CFAMSP_V
     

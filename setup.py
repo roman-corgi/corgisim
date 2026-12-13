@@ -19,7 +19,8 @@ setup(
         'corgisim': ['data/*.npz', 'data/*.json',
                      'data/cgisim_info_dir/*.txt',
                      'data/cgisim_info_dir/*.dat',
-                     'data/cgisim_info_dir/filters/*.dat']
+                     'data/cgisim_info_dir/filters/*.dat',
+                     'data/glass_extended/*.txt']
       },
 
       script_args = copy_args,

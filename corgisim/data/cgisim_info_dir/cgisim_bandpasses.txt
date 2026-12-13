@@ -150,6 +150,50 @@
 
 ############################################################
 
+# EXCAM 1C red leak (out-of-band transmission of the 1C filter, filters/1c_leak.dat; measured to 1100 nm; held flat to 1150 nm),
+# leak wavelengths only; QE from excam_emccd_redleak.dat; window: central 99% of T x QE
+1c_leak = bandpass name
+0.575   = reference wavelength
+11      = number of wavelengths
+1.05000  1.15000 = min, max wavelengths (microns)
+
+# EXCAM 2C red leak (out-of-band transmission of the 2C filter, filters/2c_leak.dat; scan ends at 1200 nm),
+# leak wavelengths only; QE from excam_emccd_redleak.dat; window: central 99% of T x QE
+2c_leak = bandpass name
+0.660   = reference wavelength
+11      = number of wavelengths
+1.10000  1.20000 = min, max wavelengths (microns)
+
+# EXCAM 3A red leak (out-of-band transmission of the 3A filter, filters/3a_leak.dat; scan ends at 1200 nm),
+# leak wavelengths only; QE from excam_emccd_redleak.dat; window: central 99% of T x QE
+3a_leak = bandpass name
+0.730   = reference wavelength
+11      = number of wavelengths
+1.10000  1.20000 = min, max wavelengths (microns)
+
+# EXCAM 3D red leak (out-of-band transmission of the 3D filter, filters/3d_leak.dat; scan ends at 1200 nm),
+# leak wavelengths only; QE from excam_emccd_redleak.dat; window: central 99% of T x QE
+3d_leak = bandpass name
+0.730   = reference wavelength
+7       = number of wavelengths
+1.14000  1.20000 = min, max wavelengths (microns)
+
+# EXCAM 3E red leak (out-of-band transmission of the 3E filter, filters/3e_leak.dat; scan ends at 1200 nm),
+# leak wavelengths only; QE from excam_emccd_redleak.dat; window: central 99% of T x QE
+3e_leak = bandpass name
+0.730   = reference wavelength
+10      = number of wavelengths
+1.11000  1.20000 = min, max wavelengths (microns)
+
+# EXCAM 4A red leak (out-of-band transmission of the 4A filter, filters/4a_leak.dat; scan ends at 1200 nm),
+# leak wavelengths only; QE from excam_emccd_redleak.dat; window: central 99% of T x QE
+4a_leak = bandpass name
+0.825   = reference wavelength
+10      = number of wavelengths
+1.11000  1.20000 = min, max wavelengths (microns)
+
+############################################################
+
 # 128 nm-wide bandpass for LOWFS 
 lowfs   = bandpass name
 0.575 = reference wavelength (lam0, microns)
