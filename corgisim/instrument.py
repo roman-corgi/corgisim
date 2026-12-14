@@ -3,7 +3,7 @@ import warnings
 import numpy as np
 from astropy.io import fits
 import roman_preflight_proper
-from corgisim import scene, throughput, redleak
+from corgisim import scene, throughput, redleak, background
 from corgisim.sat_spots import add_cos_pattern_dm
 import corgisim
 from synphot.models import BlackBodyNorm1D, Box1D, Empirical1D
@@ -42,7 +42,7 @@ class CorgiOptics():
 
     '''
 
-    def __init__(self, cgi_mode = None, bandpass= None,  diam = 236.3114, optics_keywords=None, roll_angle= 0, satspot_keywords=None, stellar_diam_and_jitter_keywords=None, oversampling_factor = 7, return_oversample = False, **kwargs):
+    def __init__(self, cgi_mode = None, bandpass= None,  diam = 236.3114, optics_keywords=None, roll_angle= 0, satspot_keywords=None, stellar_diam_and_jitter_keywords=None, oversampling_factor = 7, return_oversample = False, incoherent_background_keywords=None, **kwargs):
         '''
 
         Initialize the class a keyword dictionary that defines the setup of cgisim/PROPER 
@@ -60,6 +60,9 @@ class CorgiOptics():
             - stellar_diam_and_jitter_keywords: A dictionary with the keywords that are used to incorporate finite stellar diameter and/or jitter. See add_stellar_diam_and_jitter for details.
             - oversampling_factor: An integer that defines the oversampling factor of the detector when generating the image
             - return_oversample: A boolean that defines whether the function should return the oversampled image or not.
+            - incoherent_background_keywords: A dictionary that adds an incoherent (unmodulated) background to the host star image,
+                           in NI relative to the star's unocculted peak pixel. None (default): no background; {} uses the
+                           defaults (the 'flight' preset, uniform inside the HLC field stop). See corgisim.background.
             - roll_angle : float, optional, Telescope roll angle in degrees (0 to 360). 
                            Defined as the rotation angle of the excam coordinates (X, Y) relative to the sky coordinates(RA,DEC), positive is counter-clockwise.
                            Default is 0 degrees, corresponding to North up, East left in the sky coordinates.
@@ -366,7 +369,11 @@ class CorgiOptics():
         if (stellar_diam_and_jitter_keywords != None): 
             stellar_diam_and_jitter_keywords = jitter.setup_stellar_diam_and_jitter(self,stellar_diam_and_jitter_keywords)
             self.stellar_diam_and_jitter_keywords = stellar_diam_and_jitter_keywords
-            
+
+        # Incoherent background (corgisim.background): None = no background
+        self.incoherent_background_keywords = None
+        if incoherent_background_keywords is not None:
+            self.incoherent_background_keywords = background.setup_background(self, incoherent_background_keywords)
         
         print("CorgiOptics initialized with proper keywords.")
      
@@ -998,6 +1005,16 @@ class CorgiOptics():
         # Create the HDU object with the generated header information
 
         sim_scene.host_star_image = outputs.create_hdu(image,sim_info =sim_info)
+
+        # Incoherent background: added after jitter / finite stellar diameter (it is broad, no convolution)
+        if self.incoherent_background_keywords is not None:
+            bg_image, peak = background.make_background(self, input_scene)
+            bg_info = dict(sim_info)
+            bg_info.update(incoherent_background_ni=self.incoherent_background_keywords['ni'],
+                           incoherent_background_shape=self.incoherent_background_keywords['shape'],
+                           incoherent_background_source=self.incoherent_background_keywords['source'],
+                           incoherent_background_reference_peak=peak)
+            sim_scene.background_image = outputs.create_hdu(bg_image, sim_info=bg_info)
 
         return sim_scene
 
@@ -1640,7 +1657,8 @@ class CorgiDetector():
         sim_info = {}
         components = [simulated_scene.host_star_image,
                       simulated_scene.point_source_image,
-                      simulated_scene.twoD_image]
+                      simulated_scene.twoD_image,
+                      getattr(simulated_scene, 'background_image', None)]
 
         ###check witch components is not None, and combine exsiting simulated scene
         ### read comment header from components is not None to track sim_info

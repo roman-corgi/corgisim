@@ -596,6 +596,8 @@ class SimulatedImage():
         #self.host_star_image_on_detector = None
         self.point_source_image = None
         self.twoD_image = None
+        # incoherent background (CorgiOptics incoherent_background_keywords), added on the detector
+        self.background_image = None
 
 
         #This will be basically the sum of the above three images at the right location on the detector

@@ -139,11 +139,24 @@ def create_hdu_list(data, header_info, sim_info=None):
     if sim_info:
         if 'leak_scale' in sim_info:
             hdul[0].header['LEAKSCL'] = (float(sim_info['leak_scale']), 'red-leak throughput scale (corgisim leak_scale)')
+        _write_background_headers(hdul[0].header, sim_info)
         hdul[0].header['COMMENT'] = "Simulation-specific metadata below:"
         for key, value in sim_info.items():
             hdul[0].header.add_comment(f"{key} : {value}")
 
     return hdul
+
+
+def _write_background_headers(header, sim_info):
+    """INCBG* keywords for an incoherent background (corgisim.background), when sim_info has one."""
+    if 'incoherent_background_shape' not in sim_info:
+        return
+    ni = sim_info.get('incoherent_background_ni')
+    if ni is not None and str(ni) != 'None':
+        header['INCBGNI'] = (float(ni), 'incoherent background, NI')
+    header['INCBGSHP'] = (str(sim_info['incoherent_background_shape']), 'incoherent background shape')
+    header['INCBGSRC'] = (str(sim_info['incoherent_background_source']), 'incoherent background preset or user')
+    header['INCBGREF'] = (float(sim_info['incoherent_background_reference_peak']), 'NI reference: unocculted peak, e-/s')
 
 
 def create_hdu(data, sim_info=None):
@@ -167,6 +180,7 @@ def create_hdu(data, sim_info=None):
     if sim_info:
         if 'leak_scale' in sim_info:
             hdu.header['LEAKSCL'] = (float(sim_info['leak_scale']), 'red-leak throughput scale (corgisim leak_scale)')
+        _write_background_headers(hdu.header, sim_info)
         hdu.header['COMMENT'] = "Simulated data with metadata below:"
         for key, value in sim_info.items():
             hdu.header.add_comment(f"{key} : {value}")

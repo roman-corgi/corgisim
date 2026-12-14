@@ -163,6 +163,58 @@ The `spc-wide` and `spc-mswc` modes accept every bandpass.
 - **Polarization.** The polarization maps end at 0.95 um, so `polaxis` is
   forced to 0 (with a warning). The polarimetry prisms are not available.
 
+### Incoherent background
+Flight HLC dark holes hold unmodulated light that the probes can't modulate
+and the prescription doesn't produce. `incoherent_background_keywords` adds
+it to the host-star simulation as a level in normalized intensity (NI). The
+level is relative to the star's unocculted peak pixel: same star, bandpass,
+DMs and ND, without the FPM.
+
+```python
+optics = instrument.CorgiOptics('excam', '1B', optics_keywords={'cor_type': 'hlc_band1', ...},
+                                incoherent_background_keywords={})      # the 'flight' preset
+sim = optics.get_host_star_psf(scene)      # sim.background_image: e-/s
+```
+
+- **Level (`ni`).** A number, or a preset name from
+  `data/incoherent_background.txt` (default `'flight'`):
+
+  | bandpass | NI | basis |
+  |---|---|---|
+  | 1A | 2.6e-8 | flight |
+  | 1B | 2.3e-8 | flight |
+  | 1C | 3.5e-8 | flight, with the red leak removed |
+  | 1 (1F), 1_all | 2.8e-8 | mean of 1A-1C |
+  | bands 2-4 | 1e-8 | estimate (no flight data yet) |
+
+  The band-1 values come from flight HOWFSC unmodulated estimates (measured
+  intensity minus the estimated |E|^2). Each is the mean over the dark-hole
+  pixels inside the field stop opening, from two HLC band-1 visits.
+  - Add `1c_leak` (`leak_scale` 4.5) to a 1C simulation: 1C + `1c_leak`
+    reproduces the flight 1C level.
+  - The estimates include the estimator's noise bias, about 5e-9.
+  - Flight's level is flat to within about 25% from 8 to 18 px. It rises
+    toward the inner edge of the dark hole, and in 1A also toward the outer
+    edge.
+- **Shape (`shape`):**
+  - `'field_stop'` (HLC default): uniform inside the field stop opening, which
+    is 9.7 lambda0/D about the star (22.3 px in band 1), and zero outside.
+  - `'uniform'`: the whole frame.
+  - `'radial'`: `profile=(r_px, ni)`, linear in r, zero beyond the last point.
+  - `'map'`: `map`, a 2D NI array at `output_dim`, with the star at the center
+    pixel.
+
+  SPC modes need an explicit `ni` with `'uniform'`, `'radial'` or `'map'`.
+- **NI reference.** It costs one extra propagation without the FPM, cached on
+  the optics object per DM setting. Pass `reference_peak` (e-/s) to skip it.
+- **Output.** `sim.background_image` is in e-/s. `CorgiDetector.generate_detector_image`
+  adds it to the other components, so it gets photon noise and EM gain. The
+  headers record `INCBGNI`, `INCBGSHP`, `INCBGSRC` (preset or user) and
+  `INCBGREF` (the reference peak, e-/s).
+- **Not available** for `*_leak` bandpasses (the background belongs to the
+  in-band run), spectroscopy, polarimetry, or a field stop offset. Off-axis
+  sources and 2D scenes get no background.
+
 ### Stale branches
 A branch is marked as stale after 90 days. At that point, a comment is made on the last commit and the author is notified. If nothing is done, the branch is removed after 7 more days.
 
