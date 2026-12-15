@@ -195,8 +195,20 @@ def test_generate_observation_scenario_from_cpgs():
     assert len(simulatedImage_list) == len_list
     assert isinstance(simulatedImage_list[0], SimulatedImage)
 
+    # Test without satellite spots 
+    filepath = 'test/test_data/cpgs_without_polarization.xml'
+    abs_path =  os.path.join(script_dir, filepath)
 
+    scene_target, scene_reference, optics, detector_target, detector_reference, visit_list, satellite_dict_target, satellite_dict_reference = inputs.load_cpgs_data(abs_path, output_dim=51, fast_gain_mode = True, gain_CIC_Q=0.0)
+    len_list = 0 
+    for visit in visit_list:
+        len_list += visit['number_of_frames']
 
+    simulatedImage_list = observation.generate_observation_scenario_from_cpgs(abs_path, output_dim=51, fast_gain_mode = True, gain_CIC_Q=0.0)
+    # Test without satellite spots 
+    assert isinstance(simulatedImage_list, list)
+    assert len(simulatedImage_list) == len_list
+    assert isinstance(simulatedImage_list[0], SimulatedImage)
 
 if __name__ == '__main__':
     test_generate_observation_sequence()
