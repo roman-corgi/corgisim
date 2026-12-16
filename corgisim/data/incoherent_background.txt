@@ -2,18 +2,6 @@
 # unocculted peak pixel, inside the HLC field stop opening.
 #
 # preset 'flight':
-#   HLC band 1 (basis 'flight'): flight HOWFSC unmodulated intensity (measured intensity - |estimated E-field|^2),
-#   HLC band 1 dark holes, CAR-137 (iterations 1-5) and CAR-114 (iterations 35-39): per iteration
-#   the mean over the dark-hole pixels inside the field stop opening, median over the iterations, then the mean of
-#   the two CARs. 1A 2.4e-8 / 2.9e-8, 1B 2.2e-8 / 2.4e-8 (CAR-137 / CAR-114).
-#   - 1c is the flight 1C level (6.3e-8 / 6.1e-8) minus the 1C red leak, as simulated by the 1c_leak bandpass at
-#     leak_scale 4.5 (2.1e-8 / 2.3e-8 in the dark hole). Simulate 1c_leak too: 1c + 1c_leak reproduces flight 1C.
-#   - 1 (1F) and 1_all: the mean of 1a, 1b and 1c (no flight HOWFSC data in 1F).
-#   - The estimates include the estimator's noise bias: |estimated E|^2 is high by the E-field noise variance
-#     (about 5e-9 late in CAR-114), so the unmodulated level is low by about that much.
-#   - The flight level is not flat: it rises toward the inner edge (6-8 px) in every band, and toward the outer
-#     edge (18-22 px) in 1A; 8-18 px it is within 25% of these values in 1A and 1B.
-#   Bands 2-4 (basis 'estimate'): no flight HOWFSC data yet; a constant 1e-8.
 #
 # preset  bandpass  ni  basis
 flight  1       2.8e-08  flight
