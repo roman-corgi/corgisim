@@ -221,7 +221,7 @@ def prepare_frame_tasks(scene, segments, full_frame=False, loc_x=None, loc_y=Non
         tasks can be sent to worker processes or MPI ranks.
     """
     if frame_runner is None:
-        frame_runner = _run_frames_local
+        frame_runner = run_frames_local
     seeds = frame_seeds(seed, sum(segment['n_frames'] for segment in segments))
 
     if zindex is None:
