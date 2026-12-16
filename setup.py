@@ -15,7 +15,13 @@ setup(
       packages=find_packages(),
 
       package_data = {
-        '': ['*.*']
+        '': ['*.*'],
+        'corgisim': ['data/*.npz', 'data/*.json',
+                     'data/cgisim_info_dir/*.txt',
+                     'data/cgisim_info_dir/*.dat',
+                     'data/cgisim_info_dir/filters/*.dat',
+                     'data/glass_extended/*.txt',
+                     'data/incoherent_background.txt']
       },
 
       script_args = copy_args,
