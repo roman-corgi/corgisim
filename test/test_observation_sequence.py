@@ -70,7 +70,7 @@ def test_generate_observation_sequence():
 
     simulatedImage_list_fullframe = observation.generate_observation_sequence(base_scene, optics, detector, exp_time, n_frames,    
                                                                               satspots_are_present = True, satspots_detector = detector_satspots, satspots_exptime = satellite_spots_frame_time, satspots_number_of_frames = satellite_spots_number_of_frames, satspot_keywords = satspot_keywords,
-                                                                              visitid= '9212341211341561891',full_frame= True,loc_x=300, loc_y=300 )
+                                                                              visit_id= '9212341211341561891',full_frame= True,loc_x=300, loc_y=300 )
 
 
     assert isinstance(simulatedImage_list_fullframe, list)
@@ -130,7 +130,7 @@ def test_generate_observation_sequence():
     assert simulatedImage_list_fullframe[-1].image_on_detector[0].header['PHTCNT'] == detector.photon_counting
     assert simulatedImage_list_fullframe[-1].image_on_detector[0].header['OPGAIN'] == gain
     assert simulatedImage_list_fullframe[-1].image_on_detector[0].header['FRAMET'] == exp_time
-    assert simulatedImage_list_fullframe[-1].image_on_detector[0].header['VISITID'] == visitid
+    assert simulatedImage_list_fullframe[-1].image_on_detector[0].header['VISITID'] == '9212341211341561891'
 
     assert simulatedImage_list_fullframe[-1].image_on_detector[0].header['PROGNUM'] == '9212'
     assert simulatedImage_list_fullframe[-1].image_on_detector[0].header['EXECNUM'] == '341'
