@@ -425,15 +425,17 @@ def test_L1_product_from_CPGS():
     abs_path =  os.path.join(script_dir, filepath)
     local_path = corgisim.lib_dir
     outdir = os.path.join(local_path.split('corgisim')[0], 'corgisim/test/testdata/cpgs')
-    
+    visitid_root= '0212341211341561'
+
     scene_target, scene_reference, optics, detector_target, detector_reference, visit_list, satellite_dict_target, satellite_dict_reference = inputs.load_cpgs_data(abs_path, output_dim=121, fast_gain_mode = True, gain_CIC_Q=0.0)
-    simulatedImage_list = observation.generate_observation_scenario_from_cpgs(abs_path, full_frame=True, loc_x=300, loc_y=300, save_as_fits=True, save_as_list= True, output_dir=outdir, output_dim=121, fast_gain_mode = True, gain_CIC_Q=0.0)
+    simulatedImage_list = observation.generate_observation_scenario_from_cpgs(abs_path, visit_id_root = visitid_root, full_frame=True, loc_x=300, loc_y=300, save_as_fits=True, save_as_list= True, output_dir=outdir, output_dim=121, fast_gain_mode = True, gain_CIC_Q=0.0)
 
     #Check that there are as many simulated images as files
     assert len(simulatedImage_list) == sum(len(files) for _, _, files in os.walk(outdir))
     #Check that the names are correct
     i = 0
     for visit in visit_list:
+        visitid = visitid_root + visit['visit_num']
         if visit['isReference']:
             number_of_satellite_frame = satellite_dict_reference['satellite_spots_number_of_frames']*3
         else:    
@@ -449,6 +451,15 @@ def test_L1_product_from_CPGS():
             f = os.path.join( outdir ,'V'+ prihdr['VISITID'], filename)
             assert os.path.isfile(f)
             assert prihdr['PA_APER'] == visit["roll_angle"]
+
+            assert prihdr['VISITID'] == visitid
+            assert prihdr['PROGNUM'] == '0212'
+            assert prihdr['EXECNUM'] == '341'
+            assert prihdr['CAMPAIGN'] == '211'
+            assert prihdr['SEGMENT'] == '341'
+            assert prihdr['OBSNUM'] == '561'
+            assert prihdr['VISNUM'] == visit['visit_num']
+
             i += 1
     # Delete the files 
     shutil.rmtree(outdir)
