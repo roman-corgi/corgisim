@@ -68,9 +68,9 @@ def test_generate_observation_sequence():
 
     satspot_keywords = {'num_pairs':2, 'sep_lamD': 7, 'angle_deg': [0,90], 'contrast': 1e-5}
 
-    simulatedImage_list_fullframe = observation.generate_observation_sequence(base_scene, optics, detector, exp_time, n_frames,
+    simulatedImage_list_fullframe = observation.generate_observation_sequence(base_scene, optics, detector, exp_time, n_frames,    
                                                                               satspots_are_present = True, satspots_detector = detector_satspots, satspots_exptime = satellite_spots_frame_time, satspots_number_of_frames = satellite_spots_number_of_frames, satspot_keywords = satspot_keywords,
-                                                                              full_frame= True,loc_x=300, loc_y=300 )
+                                                                              visit_id= '9212341211341561891',full_frame= True,loc_x=300, loc_y=300 )
 
 
     assert isinstance(simulatedImage_list_fullframe, list)
@@ -130,8 +130,15 @@ def test_generate_observation_sequence():
     assert simulatedImage_list_fullframe[-1].image_on_detector[0].header['PHTCNT'] == detector.photon_counting
     assert simulatedImage_list_fullframe[-1].image_on_detector[0].header['OPGAIN'] == gain
     assert simulatedImage_list_fullframe[-1].image_on_detector[0].header['FRAMET'] == exp_time
+    assert simulatedImage_list_fullframe[-1].image_on_detector[0].header['VISITID'] == '9212341211341561891'
 
-    
+    assert simulatedImage_list_fullframe[-1].image_on_detector[0].header['PROGNUM'] == '9212'
+    assert simulatedImage_list_fullframe[-1].image_on_detector[0].header['EXECNUM'] == '341'
+    assert simulatedImage_list_fullframe[-1].image_on_detector[0].header['CAMPAIGN'] == '211'
+    assert simulatedImage_list_fullframe[-1].image_on_detector[0].header['SEGMENT'] == '341'
+    assert simulatedImage_list_fullframe[-1].image_on_detector[0].header['OBSNUM'] == '561'
+    assert simulatedImage_list_fullframe[-1].image_on_detector[0].header['VISNUM'] == '891'
+
     # Test several frames
     n_frames = 10
     simulatedImage_list = observation.generate_observation_sequence(base_scene, optics, detector, exp_time, n_frames)
