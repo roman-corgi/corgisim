@@ -457,8 +457,8 @@ def test_L1_product_from_CPGS():
     # n_frames and exp_time values are not critical
     n_frames = 10
     exp_time = 30
-
-    simulatedImage_list_sequence = observation.generate_observation_sequence( scene_target, optics, detector_target, exp_time, n_frames, save_as_fits=True, output_dir=outdir, full_frame=True, loc_x=300, loc_y=300)
+    visitid= '9212341211341561891'
+    simulatedImage_list_sequence = observation.generate_observation_sequence( scene_target, optics, detector_target, exp_time, n_frames,visit_id= visitid,save_as_fits=True, output_dir=outdir, full_frame=True, loc_x=300, loc_y=300)
     
     #Check that there are as many simulated images as files
     assert len(simulatedImage_list_sequence) == len([name for name in os.listdir(outdir) if os.path.isfile(outdir+'/'+name)]) == n_frames
@@ -467,6 +467,15 @@ def test_L1_product_from_CPGS():
     for simulatedImage in simulatedImage_list_sequence:
         prihdr = simulatedImage.image_on_detector[0].header
         exthdr = simulatedImage.image_on_detector[1].header
+        #check the visit id 
+        assert prihdr['VISITID'] == visitid
+        assert prihdr['PROGNUM'] == '9212', f"Expected header PROGNUM = '9212', but got {prihr['PROGNUM']}"
+        assert prihdr['EXECNUM'] == '341', f"Expected header EXECNUM = '341', but got {prihr['EXECNUM']}"
+        assert prihdr['CAMPAIGN'] == '211', f"Expected header CAMPAIGN = '211', but got {prihr['CAMPAIGN']}"
+        assert prihdr['SEGMENT'] == '341', f"Expected header SEGMENT = '341', but got {prihr['SEGMENT']}"
+        assert prihdr['OBSNUM'] == '561', f"Expected header OBSNUM = '561', but got {prihr['OBSNUM']}"
+        assert prihdr['VISNUM'] == '891', f"Expected header VISNUM = '891', but got {prihr['VISNUM']}"
+
         time_in_name = outputs.isotime_to_yyyymmddThhmmsss(exthdr['FTIMEUTC'])
         filename = f"cgi_{prihdr['VISITID']}_{time_in_name}_l1_.fits"
 
