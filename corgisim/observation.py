@@ -149,7 +149,7 @@ def generate_observation_sequence ( scene, optics, detector, exp_time, n_frames,
 
     return simulatedImage_list
 
-def generate_observation_scenario_from_cpgs(filepath, save_as_fits= False, save_as_list=False, output_dir=None, full_frame=False, loc_x=None, loc_y=None, point_source_info=None, output_dim=201, polaxis=0, fast_gain_mode='auto', gain_CIC_Q='roman' ):
+def generate_observation_scenario_from_cpgs(filepath, save_as_fits= False, save_as_list=False, output_dir=None, visit_id_root = '0200001001001001', full_frame=False, loc_x=None, loc_y=None, point_source_info=None, output_dim=201, polaxis=0, fast_gain_mode='auto', gain_CIC_Q='roman' ):
     """Generates an observation scenario by loading instrument, scene, and visit
     information from a CPGS file.
 
@@ -161,6 +161,7 @@ def generate_observation_scenario_from_cpgs(filepath, save_as_fits= False, save_
         - save_as_fits (bool): wether or not to save the generated images as fits file
         - save_as_list (bool): wether or not to save the generated images as list of file. In order to save memory, default behaviour is not to save as a list if we're saving as fits
         - output_dir: if saving as fits file, where to save them 
+        - visit_id_root (str, optionnal): A string indicating the root of the visit ID for populating header VISITID (without VISNUM).
         - full_frame (bool, optional): If True, a full-frame detector image will be generated.
         - loc_x (int): The horizontal coordinate (in pixels) of the center where the sub_frame will be inserted, needed when full_frame=True, and image from CorgiOptics has size is smaller than 1024×1024
         - loc_y (int): The vertical coordinate (in pixels) of the center where the sub_frame will be inserted, needed when full_frame=True, and image from CorgiOptics has size is smaller than 1024×1024
@@ -231,8 +232,9 @@ def generate_observation_scenario_from_cpgs(filepath, save_as_fits= False, save_
         if 'satellite_dict_reference' in locals():
             detector_satspots_reference = instrument.CorgiDetector(emccd_keywords={'em_gain':satellite_dict_reference['satellite_spots_gain']}, photon_counting=False) 
 
-    prihdr, exthdr = mocks.create_default_L1_headers()
-    visit_id_root = prihdr['PROGNUM']+ prihdr['EXECNUM']+prihdr['CAMPAIGN']+prihdr['SEGMENT']+prihdr['OBSNUM']
+    #if visit_id_root == '0200001001001001':
+    #prihdr, exthdr = mocks.create_default_L1_headers()
+    #    visit_id_root = prihdr['PROGNUM']+ prihdr['EXECNUM']+prihdr['CAMPAIGN']+prihdr['SEGMENT']+prihdr['OBSNUM']
     for visit in visit_list:
         visit_id = visit_id_root + visit['visit_num']
         # make a new subfolder for each visit 
