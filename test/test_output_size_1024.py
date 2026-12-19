@@ -29,21 +29,20 @@ def test_off_axis_source():
     ###the position of companions in unit of mas
     ####550nm/2.3m = 29.4 mas
     ###we used sep = 3 lambda/D here 
-    #dx= [3*49.3,-3*49.3]
-    #dy= [3*49.3,-3*49.3]
+    dx= [3*49.3,-3*49.3]
+    dy= [3*49.3,-3*49.3]
     
     info_dir = cgisim.lib_dir + '/cgisim_info_dir/'
 
     #Define the host star properties
     host_star_properties = {'Vmag': Vmag, 'spectral_type': sptype, 'magtype': 'vegamag'}
-    #point_source_info = [{'Vmag': mag_companion[0], 'magtype': 'vegamag','position_x':dx[0] , 'position_y':dy[0]},
-    #                     {'Vmag': mag_companion[1], 'magtype': 'vegamag','position_x':dx[1] , 'position_y':dy[1]}]
+    point_source_info = [{'Vmag': mag_companion[0], 'magtype': 'vegamag','position_x':dx[0] , 'position_y':dy[0]},
+                         {'Vmag': mag_companion[1], 'magtype': 'vegamag','position_x':dx[1] , 'position_y':dy[1]}]
 
 
     #Create a Scene object that holds all this information
-    #base_scene = scene.Scene(host_star_properties, point_source_info)
-    base_scene = scene.Scene(host_star_properties)
-
+    base_scene = scene.Scene(host_star_properties, point_source_info)
+    
     ####setup the wavelength for the simulation, nlam=1 for monochromatic image, nlam>1 for broadband image 
     cases = ['3e-8']       
     rootname = 'hlc_nfov_band1_ni_' + cases[0]
@@ -56,8 +55,7 @@ def test_off_axis_source():
     optics = instrument.CorgiOptics(cgi_mode, bandpass_corgisim, optics_keywords=optics_keywords, if_quiet=True, oversampling_factor=1)
     sim_scene = optics.get_host_star_psf(base_scene)
     
-    print('mid')
-    #sim_scene = optics.inject_point_sources(base_scene,sim_scene)
+    sim_scene = optics.inject_point_sources(base_scene,sim_scene)
     
     gain =1000
     emccd_keywords ={'em_gain':gain}
