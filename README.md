@@ -107,6 +107,12 @@ Longer tests and unit tests should be in another file. All other tests run on pu
 
 If your PR contains only documentation (i.e. notebooks, changes to README.md, etc.), there's no need to run the tests.
 
+### Tutorials and examples
+
+Maintained Jupyter tutorial notebooks are available in the `example` directory and linked from our Read the Docs documentation.
+
+We also provide example scripts for sequence observations. These scripts are not actively maintained and may be outdated, so use them with caution.
+
 ### Citation
 
 If you use corgisim in your research, please cite [Zhang et al. (2026)](https://doi.org/10.1117/12.3103057). You can use the following BibTeX entry:
