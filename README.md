@@ -107,3 +107,29 @@ Longer tests and unit tests should be in another file. All other tests run on pu
 
 If your PR contains only documentation (i.e. notebooks, changes to README.md, etc.), there's no need to run the tests.
 
+### Tutorials and examples
+
+Maintained Jupyter tutorial notebooks are available in the `example` directory and linked from our Read the Docs documentation.
+
+We also provide example scripts for sequence observations. These scripts are not actively maintained and may be outdated, so use them with caution.
+
+### Citation
+
+If you use corgisim in your research, please cite [Zhang et al. (2026)](https://doi.org/10.1117/12.3103057). You can use the following BibTeX entry:
+
+```bibtex
+@inproceedings{10.1117/12.3103057,
+  author = {Jingwen Zhang and Sophie Noiret and Maxwell A. Millar-Blanchaer and Jason Wang and Alexis Lau and Neil Zimmerman and Jessica Gersh-Range and Eric Shen and Kevin Ludwick and Taichi Uyama and Chen Xie and Vanessa Bailey and John Krist and Elodie Choquet and Julien Girard and Alexis Bidot and Arthur Vigan},
+  title = {{The Roman Coronagraph Community Participation Program: corgisim, a simulation suite for the Nancy Grace Roman Space Telescope Coronagraph Instrument}},
+  volume = {14145},
+  booktitle = {Space Telescopes and Instrumentation 2026: Optical, Infrared, and Millimeter Wave},
+  editor = {Laura E. Coyle and Shuji Matsuura and Marshall D. Perrin},
+  organization = {International Society for Optics and Photonics},
+  publisher = {SPIE},
+  pages = {141454R},
+  keywords = {High-contrast imaging, Roman Space Telescope, the Coronagraph Instrument, Spectroscopy, Simulation package, Exoplanets, Disks, reflected light},
+  year = {2026},
+  doi = {10.1117/12.3103057},
+  URL = {https://doi.org/10.1117/12.3103057}
+}
+```
