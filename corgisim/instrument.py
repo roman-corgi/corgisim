@@ -148,10 +148,12 @@ class CorgiOptics():
 
         # red-leak bandpass ('1c_leak'): light through the filter at its out-of-band near-IR wavelengths
         # (corgisim.redleak). leak_scale multiplies its throughput; it stands for the unknown filter OD x EXCAM QE
-        # factor beyond 1 um (default 1: vendor blocking scan x theoretical QE).
+        # factor beyond 1 um (default 2.3: matches the flight 1C NI with the worst-case EXCAM QE).
         self.red_leak = throughput.is_leak_bandpass(self.bandpass)
-        leak_scale = optics_keywords_internal.pop('leak_scale', 1.0)
+        leak_scale = optics_keywords_internal.pop('leak_scale', None)
         if self.red_leak:
+            if leak_scale is None:
+                leak_scale = 2.3
             if optics_keywords_internal.get('prism', 'None') in ('POL0', 'POL45'):
                 raise ValueError('Polarimetry is not available for red-leak bandpasses (no polarization maps beyond 0.95 um)')
             if optics_keywords_internal['polaxis'] != 0:
@@ -162,6 +164,8 @@ class CorgiOptics():
                 raise ValueError(f'leak_scale must be a nonnegative number, not {leak_scale}')
             optics_keywords_internal[redleak.PASSVALUE_KEY] = True
             optics_keywords_internal['leak_scale'] = float(leak_scale)
+        elif leak_scale is None:
+            leak_scale = 1.0
         elif leak_scale != 1.0:
             raise ValueError('leak_scale applies only to red-leak bandpasses (e.g. 1c_leak)')
         self.leak_scale = float(leak_scale)

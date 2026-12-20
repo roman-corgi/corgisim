@@ -63,10 +63,22 @@ def test_redleak_qe():
     assert lam.max() >= 12000
 
 
+def test_redleak_worstcase_qe():
+    lam, qe = throughput.read_throughput('excam_emccd_redleak_worstcase')
+    assert lam[0] == 8500 and qe[0] == pytest.approx(0.57411) and qe[lam == 11400][0] == pytest.approx(3.6543e-5)
+    far = lam > 11400
+    slope = np.log(0.0036543 / 0.014041) / 100                   # 1130 -> 1140 nm, per angstrom
+    np.testing.assert_allclose(qe[far], 3.6543e-5 * np.exp(slope * (lam[far] - 11400)), rtol=1e-6)
+    assert lam.max() >= 12500
+    lam_t, qe_t = throughput.read_throughput('excam_emccd_redleak')
+    inside = (lam >= 8500) & (lam <= 10500)
+    assert np.all(qe[inside] > np.interp(lam[inside], lam_t, qe_t))      # worst case exceeds theoretical
+
+
 def test_leak_throughput_uses_redleak_qe():
     lam, thpt = throughput.roman_throughput('1c_leak', 'lam1040lam1160', 0, 'excam')
     lam_f, t_f = throughput.read_throughput('filters/1c_leak')
-    lam_q, qe = throughput.read_throughput('excam_emccd_redleak')
+    lam_q, qe = throughput.read_throughput('excam_emccd_redleak_worstcase')
     i = np.argmin(np.abs(lam - 10850))
     optics = thpt[i] / (np.interp(lam[i], lam_f, t_f) * np.interp(lam[i], lam_q, qe))
     assert 0.3 < optics < 0.9                                    # mirrors and lenses only
@@ -190,12 +202,12 @@ def test_optics_setup_for_leak_bandpass():
     assert optics.optics_keywords['polaxis'] == 0
     assert optics.optics_keywords[redleak.PASSVALUE_KEY] is True
     np.testing.assert_allclose(optics.lam_um, np.linspace(1.05, 1.15, 11))
-    assert optics.bandpass_header == '1c_leak' and optics.leak_scale == 1.0
+    assert optics.bandpass_header == '1c_leak' and optics.leak_scale == 2.3
     base = optics.bp(10850).value
 
     keywords = {'cor_type': 'hlc', 'polaxis': 0, 'output_dim': 51, 'leak_scale': 4.8}
     scaled = instrument.CorgiOptics('excam', '1c_leak', optics_keywords=keywords, if_quiet=True)
-    assert scaled.bp(10850).value == pytest.approx(4.8 * base, rel=1e-12)
+    assert scaled.bp(10850).value == pytest.approx(4.8 / 2.3 * base, rel=1e-12)
     assert scaled.optics_keywords['leak_scale'] == 4.8
 
     with pytest.raises(ValueError, match='only to red-leak'):

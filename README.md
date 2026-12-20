@@ -116,7 +116,7 @@ and add the two images:
 
 ```python
 optics = instrument.CorgiOptics('excam', '1c_leak', optics_keywords={'cor_type': 'hlc', 'polaxis': 0,
-                                'output_dim': 51, 'leak_scale': 4.5, ...})
+                                'output_dim': 51, ...})      # leak_scale defaults to 2.3
 ```
 
 | bandpass | parent | wavelengths (um) | modes |
@@ -137,18 +137,21 @@ The `spc-wide` and `spc-mswc` modes accept every bandpass.
     with zero beyond.
   - The other scans end at 1200 nm.
   - Each file's header gives its source.
-- **QE.** The `*_leak` bandpasses use `excam_emccd_redleak.dat`. Every other
-  bandpass keeps `excam_emccd.dat`.
-  - From 850 to 1050 nm it uses theoretical points.
-  - Beyond 1050 nm the last log slope is continued.
+- **QE.** The `*_leak` bandpasses use `excam_emccd_redleak_worstcase.dat`.
+  Every other bandpass keeps `excam_emccd.dat`.
+  - From 850 to 1140 nm it uses worst-case (highest) QE points.
+  - Beyond 1140 nm the last log slope is continued.
   - The EXCAM QE beyond ~1 um has not been measured.
-- **`leak_scale`** (optics keyword, default 1) multiplies the leak throughput
+  - The theoretical (lower) QE is in `excam_emccd_redleak.dat`. To use it, set
+    `ccd_name = 'excam_emccd_redleak'` in `throughput.roman_throughput` and
+    pass `leak_scale` = 4.5.
+- **`leak_scale`** (optics keyword, default 2.3 for `*_leak`) multiplies the leak throughput
   and is written to the `LEAKSCL` header keyword. It absorbs the unknown
   product of filter OD and QE beyond 1 um.
   - Fitted to the azimuthal profiles of flight 1C - 1B dark-hole frames (HLC
     band-1 HOWFSC iterations), with this repo's tutorial DMs
-    (`hlc_nfov_band1_ni_3e-8`), `1c_leak` needs `leak_scale` = 4.5 (range
-    4.2-5.6).
+    (`hlc_nfov_band1_ni_3e-8`), `1c_leak` needs `leak_scale` = 2.3 with the
+    worst-case QE (4.5, range 4.2-5.6, with the theoretical QE).
   - Use corgisim's own DM solution, not flight DM voltages: those correct the
     flight aberrations, not corgisim's.
 - **Optics beyond the prescription's tables.** roman_preflight_proper v3.0's
@@ -190,7 +193,7 @@ sim = optics.get_host_star_psf(scene)      # sim.background_image: e-/s
   The band-1 values come from flight HOWFSC unmodulated estimates (measured
   intensity minus the estimated |E|^2). Each is the mean over the dark-hole
   pixels inside the field stop opening, from two HLC band-1 visits.
-  - Add `1c_leak` (`leak_scale` 4.5) to a 1C simulation: 1C + `1c_leak`
+  - Add `1c_leak` (default `leak_scale` 2.3) to a 1C simulation: 1C + `1c_leak`
     reproduces the flight 1C level.
   - The estimates include the estimator's noise bias, about 5e-9.
   - Flight's level is flat to within about 25% from 8 to 18 px. It rises

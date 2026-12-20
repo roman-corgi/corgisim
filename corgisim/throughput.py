@@ -93,8 +93,8 @@ def roman_throughput(filter_name, bandpass, nd, mode, info_dir=None):
     ``lam<minimum_nm>lam<maximum_nm>``. ``nd`` is 0 (none), '2.25',
     '4.75fpam', or '4.75fsam'. The legacy wavelength grid, linear extrapolation,
     nonnegative clipping, and optical-element factors are preserved.
-    A red-leak filter (``1c_leak``) uses ``excam_emccd_redleak`` (QE extended
-    to 1.25 um) instead of ``excam_emccd``.
+    A red-leak filter (``1c_leak``) uses ``excam_emccd_redleak_worstcase`` (QE
+    extended to 1.25 um) instead of ``excam_emccd``.
     ``excam_efield`` uses the same throughput as EXCAM; image generation for
     that mode remains unimplemented in CorgiOptics.
     """
@@ -122,8 +122,9 @@ def roman_throughput(filter_name, bandpass, nd, mode, info_dir=None):
     lam_filter, transmission_filter = read_throughput('filters/' + filter_name, info_dir)
     ccd_name = 'locam_emccd' if mode == 'lowfs' else 'excam_emccd'
     if is_leak_bandpass(filter_name) and mode != 'lowfs':
-        # QE extended beyond 1 um (theoretical); used only by the red-leak bandpasses
-        ccd_name = 'excam_emccd_redleak'
+        # QE extended beyond 1 um (worst case); used only by the red-leak bandpasses.
+        # For the theoretical QE use 'excam_emccd_redleak' (and leak_scale 4.5; see README)
+        ccd_name = 'excam_emccd_redleak_worstcase'
     lam_ccd, qe_ccd = read_throughput(ccd_name, info_dir)
     if nd != 0:
         lam_nd, transmission_nd = read_throughput('filters/nd' + nd, info_dir)
