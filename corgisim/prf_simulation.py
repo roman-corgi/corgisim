@@ -1,6 +1,7 @@
 import proper
 import numpy as np
 import roman_preflight_proper
+from corgisim import redleak
 import corgisim
 from corgisim import outputs
 import copy
@@ -238,7 +239,7 @@ def compute_single_off_axis_psf(optics, radius_lamD, azimuth_angle,
                                     'source_y_offset_mas': dy})
     
     # Run PROPER simulation
-    (fields, sampling) = proper.prop_run_multi('roman_preflight', wavelength_grid, 1024,PASSVALUE= optics_keywords_comp, QUIET=optics.quiet)
+    (fields, sampling) = redleak.prop_run_multi('roman_preflight', wavelength_grid, 1024,PASSVALUE= optics_keywords_comp, QUIET=optics.quiet)
 
     # Apply spectral weighting and bin down
     intensity = np.abs(fields)**2

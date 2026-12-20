@@ -1,0 +1,26 @@
+# Incoherent (unmodulated) background presets for corgisim.background, in NI: a fraction of the host star's
+# unocculted peak pixel, inside the HLC field stop opening.
+#
+# preset 'flight':
+#
+# preset  bandpass  ni  basis
+flight  1       2.8e-08  flight
+flight  1_all   2.8e-08  flight
+flight  1a      2.6e-08  flight
+flight  1b      2.3e-08  flight
+flight  1c      3.5e-08  flight
+flight  2       1.0e-08  estimate
+flight  2a      1.0e-08  estimate
+flight  2b      1.0e-08  estimate
+flight  2c      1.0e-08  estimate
+flight  3       1.0e-08  estimate
+flight  3a      1.0e-08  estimate
+flight  3b      1.0e-08  estimate
+flight  3c      1.0e-08  estimate
+flight  3d      1.0e-08  estimate
+flight  3e      1.0e-08  estimate
+flight  3g      1.0e-08  estimate
+flight  4       1.0e-08  estimate
+flight  4a      1.0e-08  estimate
+flight  4b      1.0e-08  estimate
+flight  4c      1.0e-08  estimate

@@ -350,7 +350,7 @@ def _set_2D_image_sim_info(optics, input_scene):
                 }
 
     # Define specific keys from optics.optics_keywords to include in the header            
-    keys_to_include_in_header = ['use_errors','polaxis','final_sampling_m', 'use_dm1','use_dm2','use_fpm',
+    keys_to_include_in_header = ['use_errors','polaxis','leak_scale','final_sampling_m', 'use_dm1','use_dm2','use_fpm',
                         'use_lyot_stop','use_field_stop','fsm_x_offset_mas','fsm_y_offset_mas','slit','prism',
                         'slit_x_offset_mas','slit_y_offset_mas']  # Specify keys to include
 
