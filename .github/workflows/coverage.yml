@@ -17,9 +17,31 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - shard: jitterspecc
+            pytest_args: >-
+              ./test/test_jitter.py
+              ./test/test_L1_product_fits_format_specmode.py
+          - shard: L1fits
+            pytest_args: >-
+              ./test/test_L1_product_fits_format.py
+          - shard: obsseq
+            pytest_args: >-
+              ./test/test_observation_sequence.py              
+          - shard: minimal
+            pytest_args: >-
+              ./test/test_minimal.py
           - shard: max_dim_out
             pytest_args: >-
               ./test/test_output_size_1024.py
+          - shard: rest
+            pytest_args: >-
+              ./test
+              --ignore=./test/test_jitter.py
+              --ignore=./test/test_L1_product_fits_format.py
+              --ignore=./test/test_L1_product_fits_format_specmode.py
+              --ignore=./test/test_observation_sequence.py
+              --ignore=./test/test_minimal.py
+              --ignore=./test/test_output_size_1024.py
 
     steps:
     - uses: actions/checkout@v7
@@ -93,5 +115,5 @@ jobs:
         python -m pip install --upgrade pip
         pip install coverage
         cd all_coverage
-        coverage combine coverage_max_dim_out
+        coverage combine coverage_jitterspecc coverage_L1fits coverage_obsseq coverage_max_dim_out coverage_minimal coverage_rest 
         coverage report -m --omit /home/runner/work/corgisim/test/*
