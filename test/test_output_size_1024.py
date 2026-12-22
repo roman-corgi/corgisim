@@ -22,7 +22,7 @@ def test_off_axis_source():
     Vmag = 8
     sptype = 'G0V'
     cgi_mode = 'excam'
-    bandpass_corgisim = '1F'
+    bandpass_corgisim = '1A'
     cor_type = 'hlc_band1'
 
     mag_companion = [25,25]
@@ -42,7 +42,7 @@ def test_off_axis_source():
 
     #Create a Scene object that holds all this information
     base_scene = scene.Scene(host_star_properties, point_source_info)
-
+    
     ####setup the wavelength for the simulation, nlam=1 for monochromatic image, nlam>1 for broadband image 
     cases = ['3e-8']       
     rootname = 'hlc_nfov_band1_ni_' + cases[0]
@@ -52,10 +52,9 @@ def test_off_axis_source():
     optics_keywords ={'cor_type':cor_type, 'use_errors':2, 'polaxis':0, 'output_dim':1024,\
                     'use_dm1':1, 'dm1_v':dm1, 'use_dm2':1, 'dm2_v':dm2,'use_fpm':1, 'use_lyot_stop':1,  'use_field_stop':1 }
 
-    optics = instrument.CorgiOptics(cgi_mode, bandpass_corgisim, optics_keywords=optics_keywords, if_quiet=True)
+    optics = instrument.CorgiOptics(cgi_mode, bandpass_corgisim, optics_keywords=optics_keywords, if_quiet=True, oversampling_factor=1)
     sim_scene = optics.get_host_star_psf(base_scene)
     
-    print('mid')
     sim_scene = optics.inject_point_sources(base_scene,sim_scene)
     
     gain =1000
