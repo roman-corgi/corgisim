@@ -22,7 +22,7 @@ def test_off_axis_source():
     Vmag = 8
     sptype = 'G0V'
     cgi_mode = 'excam'
-    bandpass_corgisim = '1F'
+    bandpass_corgisim = '1A'
     cor_type = 'hlc_band1'
 
     mag_companion = [25,25]
