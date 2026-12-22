@@ -94,4 +94,4 @@ jobs:
         pip install coverage
         cd all_coverage
         coverage combine coverage_max_dim_out
-        coverage report -m -omit /home/runner/work/corgisim/corgisim/*
+        coverage report -m --omit /home/runner/work/corgisim/test/*
