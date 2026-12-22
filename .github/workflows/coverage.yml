@@ -116,4 +116,4 @@ jobs:
         pip install coverage
         cd all_coverage
         coverage combine coverage_jitterspecc coverage_L1fits coverage_obsseq coverage_max_dim_out coverage_minimal coverage_rest 
-        coverage report -m
+        coverage report -m --omit /home/runner/work/corgisim/test/*
