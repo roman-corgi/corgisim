@@ -10,6 +10,8 @@ import corgisim
 from synphot.models import BlackBodyNorm1D, Box1D, Empirical1D
 from synphot import units, SourceSpectrum, SpectralElement, Observation
 from synphot.units import validate_wave_unit, convert_flux, VEGAMAG
+from synphot.utils import overlap_status
+from synphot import exceptions as synphot_exceptions
 import matplotlib.pyplot as plt
 from emccd_detect.emccd_detect import EMCCDDetectBase, EMCCDDetect
 from corgidrp import mocks
@@ -30,6 +32,11 @@ from corgisim.scene import Scene, SimulatedImage
 from corgisim import outputs, spec, prf_simulation, constants, disk_countrate
 import corgisim.convolution as conv
 warnings.simplefilter('always', UserWarning)
+
+# Earlier versions have mirrored SPECROT mask orientations that corgisim no longer compensates for.
+if Version(roman_preflight_proper.__version__) < Version('3.0'):
+    raise ImportError(f"corgisim requires roman_preflight_proper >= 3.0; found {roman_preflight_proper.__version__}")
+
 class CorgiOptics():
     '''
     A class that defines the current configuration of the CGI optics, including the telescope
@@ -432,7 +439,7 @@ class CorgiOptics():
                     # counts in unit of photos/s
                     # wollaston transmission is around 0.96%, divide by two to split between polarization
                     # fix: The wollaston Mueller matrix already accounts for the throughput loss, adding it again here would be double-counting
-                    counts = obs.countrate(area=self.area, waverange=[lam_um_l, lam_um_u])
+                    counts = self.bin_countrate(obs, lam_um_l, lam_um_u)
     
                     images_1[i,:,:] = images_1[i,:,:] * counts
                     images_2[i,:,:] = images_2[i,:,:] * counts
@@ -459,7 +466,7 @@ class CorgiOptics():
                     lam_um_u = (self.lam_um[i]+ 0.5*dlam_um) * 1e4 ## unit of anstrom
                     # ares in unit of cm^2
                     # counts in unit of photos/s
-                    counts = self.polarizer_transmission * obs.countrate(area=self.area, waverange=[lam_um_l, lam_um_u])
+                    counts = self.polarizer_transmission * self.bin_countrate(obs, lam_um_l, lam_um_u)
     
                     images[i,:,:] = images[i,:,:] * counts
                 
@@ -914,14 +921,10 @@ class CorgiOptics():
                 lam_um_u = (self.lam_um[i]+ 0.5*dlam_um) * 1e4 ## unit of anstrom
                 # ares in unit of cm^2
                 # counts in unit of photos/s
-                counts[i] = self.polarizer_transmission * obs.countrate(area=self.area, waverange=[lam_um_l, lam_um_u]).value
+                counts[i] = self.polarizer_transmission * self.bin_countrate(obs, lam_um_l, lam_um_u).value
 
             images *= counts[:, np.newaxis, np.newaxis]
             image = np.sum(images, axis=0)
-            ## Left-right image flip to compensate for the flipped SPECROT mask
-            if (self.cor_type in ['spc-spec_rotated', 'spc-spec_band2_rotated', 'spc-spec_band3_rotated'] and 
-                Version(roman_preflight_proper.__version__) <= Version('2.0.2')):
-                image = np.fliplr(image)
 
         if self.cgi_mode in ['lowfs', 'excam_efield']:
             raise ValueError(f"The mode '{self.cgi_mode}' has not been implemented yet!")
@@ -1018,6 +1021,39 @@ class CorgiOptics():
         bp = SpectralElement(Empirical1D, points=wave, lookup_table=throughput)
 
         return bp
+
+    def bin_countrate(self, obs, lam_l, lam_u):
+        """
+        Count rate of an observation between two wavelengths.
+
+        Integrates the unbinned observation from lam_l to lam_u. Used instead of
+        obs.countrate(waverange=...), which sums every binset bin (~5 A) overlapping
+        the range in full and so over-counts narrow wavelength bins.
+
+        Args:
+            - obs (synphot.Observation): observed spectrum.
+            - lam_l (float): lower wavelength (Angstrom).
+            - lam_u (float): upper wavelength (Angstrom).
+
+        Returns:
+            - counts (astropy.units.Quantity): count rate (photons/s).
+
+        Raises:
+            - DisjointError, PartialOverlap: the range is not fully within the observation, as in obs.countrate().
+            - ValueError: the integrated count rate is NaN or infinite.
+        """
+        wave = obs.waveset.to_value(u.AA)
+        overlap = overlap_status(np.array([lam_l, lam_u]), wave)
+        if overlap == 'none':
+            raise synphot_exceptions.DisjointError('Observation and wavelength range are disjoint.')
+        elif overlap == 'partial':
+            raise synphot_exceptions.PartialOverlap('Observation and wavelength range only partially overlap.')
+
+        wave = np.concatenate(([lam_l], wave[(wave > lam_l) & (wave < lam_u)], [lam_u]))
+        counts = obs.integrate(wavelengths=wave) * self.area * u.cm**2
+        if not np.isfinite(counts.value):
+            raise ValueError("Integrated count rate is NaN or infinite.")
+        return counts
 
     def inject_point_sources(self, input_scene, sim_scene=None, on_the_fly=False):
         '''
@@ -1157,11 +1193,6 @@ class CorgiOptics():
                 self.optics_keywords_comp = self.optics_keywords.copy()
                 ## convert companion sky coord to exacam coord, using roll angle
                 point_source_dx, point_source_dy = skycoord_to_excamcoord(point_source_dra[j], point_source_ddec[j], self.roll_angle)
-                ## If using the SPECROT mask and the roman_preflight_proper version <= 2.0.2, 
-                ## then the sign of dx must be reversed to compensate for the flipped mask orientation.
-                if (self.cor_type in ['spc-spec_rotated', 'spc-spec_band2_rotated', 'spc-spec_band3_rotated'] and 
-                    Version(roman_preflight_proper.__version__) <= Version('2.0.2')):
-                    point_source_dx = -point_source_dx
 
                 self.optics_keywords_comp.update({'output_dim': grid_dim_out_tem,
                                             'final_sampling_m': sampling_um_tem * 1e-6,
@@ -1208,17 +1239,12 @@ class CorgiOptics():
                     lam_um_u = (self.lam_um[i]+ 0.5*dlam_um) * 1e4 ## unit of anstrom
                     # ares in unit of cm^2
                     # counts in unit of photos/s
-                    counts = self.polarizer_transmission * obs_point_source[j].countrate(area=self.area, waverange=[lam_um_l, lam_um_u])
+                    counts = self.polarizer_transmission * self.bin_countrate(obs_point_source[j], lam_um_l, lam_um_u)
 
                     images[i,:,:] = images[i,:,:] * counts
 
                 image = np.sum(images, axis=0)
-                ## Left-right image flip to compensate for the flipped SPECROT mask
-                if (self.cor_type in ['spc-spec_rotated', 'spc-spec_band2_rotated', 'spc-spec_band3_rotated'] and 
-                    Version(roman_preflight_proper.__version__) <= Version('2.0.2')):
-                    point_source_image.append(np.fliplr(image))
-                else:
-                    point_source_image.append(image)
+                point_source_image.append(image)
 
         if self.cgi_mode in ['lowfs', 'excam_efield']:
             raise ValueError(f"The mode '{self.cgi_mode}' has not been implemented yet!")
@@ -1620,6 +1646,9 @@ class CorgiDetector():
             - A corgisim.scene.SimulatedImage object that contains the detector image in the 
         '''
         # List of possible image components (in order of addition)
+
+        if exptime == 0.0 :
+            warnings.warn("Your exposure time is zero seconds.")
 
         img = None
         sim_info = {}
